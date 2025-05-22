@@ -73,7 +73,7 @@ EFI_SIGNING=scripts/efi-sign.sh
 # ######################################
 # Signing EFI files: mm, shim, grub
 # #####################################
-efi_file_list=$(sudo find ${KERNEL_MODULES_DIR} -name "*.efi")
+efi_file_list=$(sudo find ${FS_ROOT}/usr/lib -name "*.efi")
 
 for efi in $efi_file_list
 do
