@@ -138,10 +138,21 @@ generate_onie_installer_image()
     export INSTALLER_PLATFORM_METADATA
 
     ## Generate an ONIE installer image
-    ## Note: Don't leave blank between lines. It is single line command.
-    ./onie-mk-demo.sh $CONFIGURED_ARCH $TARGET_MACHINE $TARGET_PLATFORM-$TARGET_MACHINE-$ONIEIMAGE_VERSION \
-          installer $platform_conf_file $output_file OS $IMAGE_VERSION $ONIE_IMAGE_PART_SIZE \
-          $INSTALLER_PAYLOAD $SECURE_UPGRADE_SIGNING_CERT $SECURE_UPGRADE_DEV_SIGNING_KEY
+    declare -a onie_mk_demo_args=(
+        "$CONFIGURED_ARCH"
+        "$TARGET_MACHINE"
+        "$TARGET_PLATFORM-$TARGET_MACHINE-$ONIEIMAGE_VERSION"
+        "installer"
+        "$platform_conf_file"
+        "$output_file"
+        "OS"
+        "$IMAGE_VERSION"
+        "$ONIE_IMAGE_PART_SIZE"
+        "$INSTALLER_PAYLOAD"
+        "$SECURE_UPGRADE_SIGNING_CERT"
+        "$SECURE_UPGRADE_DEV_SIGNING_KEY"
+    )
+    ./onie-mk-demo.sh "${onie_mk_demo_args[@]}"
 }
 
 # Generate asic-specific device list

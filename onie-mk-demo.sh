@@ -5,18 +5,18 @@
 #  SPDX-License-Identifier:     GPL-2.0
 set -x
 
-arch=$1
-machine=$2
-platform=$3
-installer_dir=$4
-platform_conf=$5
-output_file=$6
-demo_type=$7
-image_version=$8
-onie_image_part_size=$9
-onie_installer_payload=${10}
-cert_file=${11}
-key_file=${12}
+arch="$1"
+machine="$2"
+platform="$3"
+installer_dir="$4"
+platform_conf="$5"
+output_file="$6"
+demo_type="$7"
+image_version="$8"
+onie_image_part_size="$9"
+onie_installer_payload="${10}"
+cert_file="${11}"
+key_file="${12}"
 
 shift 9
 
@@ -223,7 +223,7 @@ if [ "$SECURE_UPGRADE_MODE" = "dev" -o "$SECURE_UPGRADE_MODE" = "prod" ]; then
             echo "dev sign script ${scripts_dir}/sign_image_dev.sh not found"
             rm -rf ${output_file}
         }
-        (${scripts_dir}/sign_image_dev.sh ${cert_file} ${key_file} ${output_file} ${CMS_SIG}) || {
+        (${scripts_dir}/sign_image_dev.sh "${cert_file}" "${key_file}" "${output_file}" "${CMS_SIG}") || {
             echo "CMS sign error $?"
             rm -rf ${CMS_SIG} ${output_file}
         }
@@ -237,7 +237,7 @@ if [ "$SECURE_UPGRADE_MODE" = "dev" -o "$SECURE_UPGRADE_MODE" = "prod" ]; then
             rm -rf ${CMS_SIG} ${output_file}
         }
     fi
-    
+
     [ -f "$CMS_SIG" ] || {
          echo "Error: CMS signature not created - exiting without signing"
          clean_up 1
