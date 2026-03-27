@@ -1,0 +1,13 @@
+[Unit]
+Description=Ensure Sonic Boot Next
+DefaultDependencies=no
+Before=reboot.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sonic-boot-control prepare-reboot --no-dry-run
+RemainAfterExit=yes
+StandardOutput=journal+console
+
+[Install]
+WantedBy=reboot.target

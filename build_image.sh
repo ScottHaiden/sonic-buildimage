@@ -265,15 +265,11 @@ generate_device_list()
         fi;
     done < <(find -L ./device -maxdepth 2 -mindepth 2 -type d)
 
-    # Add kvm to the list
+    # Add kvm to the list if target is {alpine,}vs
     if [ "$TARGET_MACHINE" = "alpinevs" ] || [ "$TARGET_MACHINE" = "vs" ]; then
       echo "x86_64-kvm_x86_64-r0" >> "$platforms_asic"
-    fi
-
-    # Explicitly add vs if Target Machine is vs
-    if [ "$TARGET_MACHINE" = "vs" ]; then
-      echo "vs" >> "$platforms_asic"
-      echo "x86_64-vs-amd64-r0" >> "$platforms_asic"
+      echo "${TARGET_MACHINE}" >> "$platforms_asic"
+      echo "x86_64-${TARGET_MACHINE}-amd64-r0" >> "$platforms_asic"
     fi
 }
 

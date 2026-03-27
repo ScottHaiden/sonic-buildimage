@@ -209,9 +209,9 @@ sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "proc /proc proc defaults
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "sysfs /sys sysfs defaults 0 0" >> /etc/fstab'
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/tmp tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/containers tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
-if [[ "$TARGET_BOOTLOADER" == "systemd-boot" ]]; then
-    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "/dev/sda2 /boot vfat defaults 0 2" >> /etc/fstab'
-    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "/dev/sda2 /efi vfat defaults 0 2" >> /etc/fstab'
+if [[ "$TARGET_BOOTLOADER" == "systemd-boot"  ]] && [[ "${IMAGE_TYPE}" != "recovery" ]]; then
+    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "LABEL=XBOOTLDR /boot vfat defaults 0 2" >> /etc/fstab'
+    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "LABEL=ESP /efi vfat defaults 0 2" >> /etc/fstab'
 fi
 
 ## Setup proxy
@@ -658,6 +658,21 @@ sudo mkdir -p $FILESYSTEM_ROOT/var/core
 sudo cp files/image_config/sysctl/90-sonic.conf $FILESYSTEM_ROOT/usr/lib/sysctl.d/
 
 sudo augtool --autosave "$sysctl_net_cmd_string" -r $FILESYSTEM_ROOT
+
+# If not sonie, and yes systemd-boot, then install a boot count resetter.
+if [[ "${TARGET_BOOTLOADER}" = "systemd-boot" ]] && [[ "${IMAGE_TYPE}" != "recovery" ]]; then
+  # Mask systemd-bless-boot.service and enable our own version.
+  sudo mkdir -p "${FILESYSTEM_ROOT}/etc/systemd/system"
+  sudo ln -s /dev/null "${FILESYSTEM_ROOT}/etc/systemd/system/systemd-bless-boot.service"
+
+  sudo mkdir -p "${FILESYSTEM_ROOT}/lib/systemd/system/multi-user.target.wants/"
+  sudo install -m0644 files/image_config/boot-control/sonic-reset-bootcount.service "${FILESYSTEM_ROOT}/lib/systemd/system/"
+  sudo ln -s /lib/systemd/system/sonic-reset-bootcount.service "${FILESYSTEM_ROOT}/lib/systemd/system/multi-user.target.wants/"
+
+  sudo mkdir -p "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
+  sudo install -m0644 files/image_config/boot-control/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/"
+  sudo ln -s /lib/systemd/system/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
+fi
 
 # Specify that we want to explicitly install Python packages into the system environment, and risk breakages
 sudo cp files/image_config/pip/pip.conf $FILESYSTEM_ROOT/etc/pip.conf

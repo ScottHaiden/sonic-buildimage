@@ -25,6 +25,9 @@ fi
 
 _trap_push true
 
+# Do not move this; it needs to match the regex /^image_version="(.*)"$/
+image_version="%%IMAGE_VERSION%%"
+
 read_conf_file() {
     local conf_file=$1
     while IFS='=' read -r var value || [ -n "$var" ]
@@ -220,7 +223,9 @@ main() {
     # Use SONIC_A / SONIC_B as label for A/B logic compatibility
     demo_volume_revision_label="${demo_volume_revision_label:-SONiC-OS}"
 
-    image_version="${image_version:-%%IMAGE_VERSION%%}"
+    # Set image_version here if it's not already set.
+    : "${image_version:=%%IMAGE_VERSION%%}"
+
     # timestamp is unused currently but kept for reference
     timestamp="$(date -u +%Y%m%d)"
 
@@ -236,39 +241,28 @@ main() {
         create_partition
         mount_partition
     elif [ "$install_env" = "sonic" ]; then
-        local target_label="ROOT_${TARGET_SLOT}"
-        local target_dev
-        target_dev=$(blkid -o export | awk -F= -v label="$target_label" '$1 == "DEVNAME" { dev = $2 } ($1 == "LABEL" || $1 == "PARTLABEL") && $2 == label { print dev; exit }')
-
-        if [ -n "$target_dev" ]; then
-            log_info "Found target partition $target_dev with label $target_label"
-            demo_mnt=$(mktemp -d)
-            mount "$target_dev" "$demo_mnt"
-            # Push trap to cleanup
-            _trap_push "umount $demo_mnt || true; rmdir $demo_mnt || true"
-        else
-            log_info "Target partition with label $target_label not found. Falling back to directory based install on /host"
-            demo_mnt="/host"
-            # Get current SONiC image (grub/aboot/uboot)
-            running_sonic_revision="$(cat /proc/cmdline | sed -n 's/^.*loop=\/*image-\(\S\+\)\/.*$/\1/p')"
-            # Verify SONiC image exists
-            if [ ! -d "$demo_mnt/image-$running_sonic_revision" ]; then
-                log_error "SONiC installation is corrupted: path $demo_mnt/image-$running_sonic_revision doesn't exist"
-                exit 1
-            fi
-            # Prevent installing existing SONiC if it is running
-            if [ "$image_dir" = "image-$running_sonic_revision" ]; then
-                log_info "Not installing SONiC version $running_sonic_revision, as current running SONiC has the same version"
-                exit 0
-            fi
-            # Remove extra SONiC images if any
-            for f in "$demo_mnt"/image-* ; do
-                if [ -d "$f" ] && [ "$f" != "$demo_mnt/image-$running_sonic_revision" ] && [ "$f" != "$demo_mnt/$image_dir" ]; then
-                    log_info "Removing old SONiC installation $f"
-                    rm -rf "$f"
-                fi
-            done
+        demo_mnt="/host"
+        demo_dev="$(awk -v mp="${demo_mnt}" '$2 == mp { print $1; exit; }' /proc/mounts)"
+        [ -b "${demo_dev}" ] || return 1
+        # Get current SONiC image (grub/aboot/uboot)
+        running_sonic_revision="$(cat /proc/cmdline | sed -n 's/^.*loop=\/*image-\(\S\+\)\/.*$/\1/p')"
+        # Verify SONiC image exists
+        if [ ! -d "$demo_mnt/image-$running_sonic_revision" ]; then
+            log_error "SONiC installation is corrupted: path $demo_mnt/image-$running_sonic_revision doesn't exist"
+            exit 1
         fi
+        # Prevent installing existing SONiC if it is running
+        if [ "$image_dir" = "image-$running_sonic_revision" ]; then
+            log_info "Not installing SONiC version $running_sonic_revision, as current running SONiC has the same version"
+            exit 0
+        fi
+        # Remove extra SONiC images if any
+        for f in "$demo_mnt"/image-* ; do
+            if [ -d "$f" ] && [ "$f" != "$demo_mnt/image-$running_sonic_revision" ] && [ "$f" != "$demo_mnt/$image_dir" ]; then
+                log_info "Removing old SONiC installation $f"
+                rm -rf "$f"
+            fi
+        done
     else
         demo_mnt="build_raw_image_mnt"
         demo_dev="$cur_wd/%%OUTPUT_RAW_IMAGE%%"
@@ -396,8 +390,6 @@ main() {
 
     log_info "EXTRA_CMDLINE_LINUX=$extra_cmdline_linux"
 
-    # TODO(b/483383582): make this injectable.
-    # local bootloader="${bootloader:-%%BOOTLOADER%%}"
     local bootloader="${TARGET_BOOTLOADER:-%%TARGET_BOOTLOADER%%}"
 
     case "${bootloader}" in
@@ -406,9 +398,7 @@ main() {
             bootloader_menu_config_grub
             ;;
         systemd-boot)
-            # TODO(scotthaiden): see if this is right.
-            [ "${install_env}" != build ] && ensure_mountpoints_sdboot
-            bootloader_menu_config_sdboot
+            bootloader_config_sdboot
             ;;
         uboot)
             bootloader_menu_config

@@ -1,0 +1,13 @@
+[Unit]
+Description=Reset boot count on successful boot.
+Requires=rc-local.service
+After=rc-local.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'while ! mountpoint -q /efi || ! mountpoint -q /boot; do sleep 1; done; /usr/local/bin/sonic-boot-control reset-bootcount --no-dry-run'
+RemainAfterExit=yes
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -10,6 +10,40 @@
 readonly LOGFILE="/var/log/sonie-discovery.log"
 readonly INSTALLER_PATH="/tmp/sonie-installer"
 
+TIMER_ACTIVE=true
+
+#######################################
+# Disable the 'timer'.
+# Globals:
+#   TIMER_ACTIVE
+#######################################
+disarm_timer() {
+  TIMER_ACTIVE=false
+}
+
+#######################################
+# Check whether we're timed out. Returns 0 if either the timer has been
+# disabled, or the script has been running for less than |timeout| seconds.
+# Arguments:
+#   timeout: the timeout after which we're expired.
+# Globals:
+#   TIMER_ACTIVE: Whether the timer is active or has been disabled.
+#   SECONDS: Magic bash variable that measures how long in seconds the script
+#     has been running.
+#######################################
+check_timer() {
+  local timeout="$1"
+  if [[ "${TIMER_ACTIVE}" != true ]]; then
+    return 0
+  fi
+
+  if [[ "${SECONDS}" -ge "${timeout}" ]]; then
+    return 1
+  else
+    return 0
+  fi
+}
+
 #######################################
 # Log a message with a timestamp.
 # Globals:
@@ -125,8 +159,7 @@ run_installer() {
   local ret=$?
   log "Installer finished with code $ret"
   if [[ $ret -eq 0 ]]; then
-    log "Installer reported success. Rebooting..."
-    reboot
+    log "Installer reported success."
     exit 0
   fi
 }
@@ -141,6 +174,8 @@ run_installer() {
 #   0 if successful (should theoretically exit before returning), 1 otherwise
 #######################################
 url_run() {
+  disarm_timer
+
   local url="$1"
   log "Attempting URL: $url"
 
@@ -581,6 +616,27 @@ discover_waterfall() {
 #   None
 #######################################
 main() {
+  local args; args="$(getopt "-n$0" -o t: -- "$@")" || return
+  eval "set -- ${args}"
+
+  local timeout_seconds=0
+  while true; do
+    case "$1" in
+      -t)
+        timeout_seconds="$2"
+        shift 2
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *)
+        echo >&2 "Unhandled argument $1"
+        exit 2
+        ;;
+    esac
+  done
+
   # Force output to serial console to ensure visibility
   {
       echo "DEBUG: sonie-discovery.sh STARTED"
@@ -612,7 +668,7 @@ main() {
 
   # Only run if explicitly in SONIE mode or forced (optional)
   # SONIE usually runs this loop indefinitely until success
-  while true; do
+  while check_timer "${timeout_seconds}"; do
     log "Starting discovery cycle..." > /dev/ttyS0
 
     # 1. Static URL

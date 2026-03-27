@@ -125,11 +125,21 @@ Environment="DOCKER_RAMDISK=true"' | sudo tee "${FILESYSTEM_ROOT}/etc/systemd/sy
   # Install boot-control files
   echo "Installing boot-control files..."
   if [ -d "files/image_config/boot-control" ]; then
-      local boot_control_dir="files/image_config/boot-control"
+    case "${TARGET_BOOTLOADER?}" in
+      grub)
+        local boot_control_dir="files/image_config/boot-control"
 
-      sudo install -D -m 755 "${boot_control_dir}/set_sonic_boot.sh" "${FILESYSTEM_ROOT}/usr/local/bin/set_sonic_boot.sh"
+        sudo install -D -m 755 "${boot_control_dir}/set_sonic_boot.sh" "${FILESYSTEM_ROOT}/usr/local/bin/set_sonic_boot.sh"
 
-      install_systemd_service "${boot_control_dir}/sonic-boot-next.service" -w shutdown -w reboot
+        install_systemd_service "${boot_control_dir}/sonic-boot-next.service" -w shutdown -w reboot
+        ;;
+      systemd-boot)
+        true
+        ;;
+      *)
+        exit 1
+        ;;
+    esac
   else
       echo "Warning: files/image_config/boot-control not found!"
   fi
@@ -137,9 +147,20 @@ Environment="DOCKER_RAMDISK=true"' | sudo tee "${FILESYSTEM_ROOT}/etc/systemd/sy
 
   # Install SONIE discovery service only for SONIE recovery images
   if [[ "${IMAGE_TYPE}" == "recovery" ]]; then
-      echo "Installing SONIE discovery service for SONIE build..."
-      sudo install -m0755 files/image_config/sonie-discovery/sonie-discovery.sh "${FILESYSTEM_ROOT}/usr/bin/sonie-discovery.sh"
-      install_systemd_service files/image_config/sonie-discovery/sonie-discovery.service -w multi-user
+    case "${TARGET_BOOTLOADER}" in
+      grub)
+        echo "Installing SONIE discovery service for SONIE build..."
+        sudo install -m0755 files/image_config/sonie-discovery/sonie-discovery.sh "${FILESYSTEM_ROOT}/usr/bin/sonie-discovery.sh"
+        install_systemd_service files/image_config/sonie-discovery/sonie-discovery.service -w multi-user
+        ;;
+      systemd-boot)
+        echo "Installing Boot Assessment Service for SONIE build..."
+        sudo install -m0755 files/image_config/sonie-discovery/sonie-discovery.sh "${FILESYSTEM_ROOT}/usr/bin/sonie-discovery.sh"
+        install_systemd_service files/image_config/sonie-discovery/sonie-boot-assessment.service -w multi-user
+        ;;
+      *)
+        exit 1
+    esac
   fi
 
   initramfs_start=$(date +%s)
