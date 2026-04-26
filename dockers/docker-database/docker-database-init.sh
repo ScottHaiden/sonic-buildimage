@@ -102,6 +102,8 @@ if [[ $DATABASE_TYPE == "chassisdb" ]]; then
     rm $db_cfg_file_tmp
     chown -R redis:redis $VAR_LIB_REDIS_CHASSIS_DIR
     chown -R redis:redis $REDIS_DIR
+    chmod 755 /etc/redis
+    chmod 644 /etc/redis/redis.conf
     exec /usr/local/bin/supervisord
     exit 0
 fi
@@ -181,6 +183,8 @@ do
     chown -R redis:redis /var/lib/$inst
 done
 
+chmod 755 /etc/redis
+chmod 644 /etc/redis/redis.conf
 chown -R redis:redis $REDIS_DIR
 REDIS_BMP_DIR="/var/lib/redis_bmp"
 if [[ -d $REDIS_BMP_DIR ]]; then
