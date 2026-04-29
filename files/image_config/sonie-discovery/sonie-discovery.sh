@@ -353,6 +353,53 @@ parse_bootz_servers() {
 }
 
 #######################################
+# Save DHCP parameters to /host/bootz_config in config_db.json format.
+# Arguments:
+#   $1: IP address with prefix length (CIDR)
+#   $2: Default gateway
+#   $3: Bootz servers (space-separated URIs)
+# Returns:
+#   None
+#######################################
+save_bootz_config() {
+  local ip_addr="$1"
+  local gateway="$2"
+  local bootz_servers="$3"
+  local ntp_servers="$4"
+  local iface="$5"
+  local hostname="$6"
+  local syslog_servers="$7"
+  local output="$8"
+
+  local ntp_json syslog_json bootz_urls_json
+  ntp_json=$(echo "$ntp_servers" | tr ' ' '\n' | grep -v '^$' | \
+    jq -Rn '[inputs] | map({(.): {}}) | add // {}')
+  syslog_json=$(echo "$syslog_servers" | tr ' ' '\n' | grep -v '^$' | \
+    jq -Rn '[inputs] | map({(.): {}}) | add // {}')
+  bootz_urls_json=$(echo "$bootz_servers" | tr ' ' '\n' | grep -v '^$' | \
+    jq -Rn '[inputs]')
+
+  jq -n \
+    --arg hostname      "$hostname" \
+    --arg iface_cidr    "${iface}|${ip_addr}" \
+    --arg gw            "$gateway" \
+    --argjson bootz_urls "$bootz_urls_json" \
+    --argjson ntp        "$ntp_json" \
+    --argjson syslog     "$syslog_json" \
+    '{
+      "DEVICE_METADATA": {"localhost": {"hostname": $hostname}},
+      "NTP_SERVER": $ntp,
+      "SYSLOG_SERVER": $syslog,
+      "BOOTZ_SERVER_METADATA": {
+        "server_info": {"server_urls": $bootz_urls, "status": "initiated"}
+      },
+      "MGMT_INTERFACE": {($iface_cidr): {"gwaddr": $gw}}
+    }' > "$output"
+
+  log "Saved bootz config to $output"
+}
+
+#######################################
 # Discover installer via DHCP.
 # Globals:
 #   SONIE_PLATFORM
@@ -625,8 +672,18 @@ EOF
     # shellcheck source=/dev/null
     . "$lease_file"
 
-    # Check standard bootfile
-    if [[ -n "$DHCP_BOOTFILE" ]]; then
+    # Run bootz provision if bootz-servers were received (highest priority)
+    if [[ -n "$DHCP_BOOTZ_SERVERS" ]]; then
+      save_bootz_config "${DHCP_IP:-}" "${DHCP_GW:-}" "$DHCP_BOOTZ_SERVERS" "${DHCP_NTP_SERVERS:-}" "${DHCP_IFACE:-}" "${DHCP_HOSTNAME:-}" "${DHCP_SYSLOG_SERVERS:-}" /tmp/bootz_config.json
+      if /usr/bin/bootz provision; then
+        log "bootz provision succeeded"
+        mv /tmp/bootz_config.json /host/bootz_config.json
+      else
+        log "bootz provision failed"
+      fi
+
+    # Fall back to standard bootfile if no bootz-servers
+    elif [[ -n "$DHCP_BOOTFILE" ]]; then
       # If BOOTFILE is a full URL, use it directly
       if [[ "$DHCP_BOOTFILE" == http* ]] || [[ "$DHCP_BOOTFILE" == ftp* ]] || [[ "$DHCP_BOOTFILE" == tftp* ]]; then
            log "Using bootfile URL from DHCP: $DHCP_BOOTFILE"
@@ -637,16 +694,14 @@ EOF
             # Fallback to next-server or siaddr
             server="$siaddr"
           fi
-
           if [[ -n "$server" ]]; then
             # Assume TFTP path relative to server
             url_run "tftp://$server/$DHCP_BOOTFILE" && return 0
           fi
       fi
-    fi
 
     # Check ONIE VIVSO (Option 125)
-    if [[ -n "$DHCP_VIVSO" ]]; then
+    elif [[ -n "$DHCP_VIVSO" ]]; then
       log "VIVSO option found: $DHCP_VIVSO (parsing not fully implemented)"
     fi
   fi

@@ -3,6 +3,7 @@
 # bootz - A shell script to wrap the bootz-client. To be used as a systemd service
 
 readonly BOOTZ_CONFIG="/host/bootz_config.json"
+readonly BOOTZ_CONFIG_TMP="/tmp/bootz_config.json"
 readonly BOOTZ_CLIENT="/usr/bin/bootz-client"
 
 log() {
@@ -18,16 +19,20 @@ check_config() {
     [[ -f "$BOOTZ_CONFIG" ]]
 }
 
-# Emit one "--bootz-addr <url>" line for the configured bootz server URL
+# Emit one "--bootz-addr <url>" line for the configured bootz server URL.
+# Accepts an optional config file path, defaulting to BOOTZ_CONFIG.
 bootz_addr_args() {
-    local url
-    url=$(jq -r '.BOOTZ_SERVER_METADATA.server_info.server_url // empty' "$BOOTZ_CONFIG")
-    [[ -n "$url" ]] && echo "--bootz-addr" "$url"
+    local cfg="${1:-$BOOTZ_CONFIG}"
+    jq -r '.BOOTZ_SERVER_METADATA.server_info.server_urls // [] | .[]' "$cfg" | while read -r url; do
+        echo "--bootz-addr" "$url"
+    done
 }
 
-# Emit one "--ntp-addr <ip>" line per NTP server key in NTP_SERVER
+# Emit one "--ntp-addr <ip>" line per NTP server key in NTP_SERVER.
+# Accepts an optional config file path, defaulting to BOOTZ_CONFIG.
 ntp_addr_args() {
-    jq -r '.NTP_SERVER // {} | keys[]' "$BOOTZ_CONFIG" | while read -r srv; do
+    local cfg="${1:-$BOOTZ_CONFIG}"
+    jq -r '.NTP_SERVER // {} | keys[]' "$cfg" | while read -r srv; do
         echo "--ntp-addr" "$srv"
     done
 }
@@ -72,14 +77,14 @@ cmd_boot() {
 # artifacts and send progress reports. The downloaded config will be saved to /tmp/sonic-config.json
 # by the bootz-client and we'll copy it to /host/old_config for a subsequent SONiC boot
 cmd_provision() {
-    if ! check_config; then
-        log "$BOOTZ_CONFIG not present, cannot provision" >&2
+    if [[ ! -f "$BOOTZ_CONFIG_TMP" ]]; then
+        log "$BOOTZ_CONFIG_TMP not present, cannot provision" >&2
         exit 1
     fi
 
     local -a bootz_args ntp_args
-    mapfile -t bootz_args < <(bootz_addr_args)
-    mapfile -t ntp_args < <(ntp_addr_args)
+    mapfile -t bootz_args < <(bootz_addr_args "$BOOTZ_CONFIG_TMP")
+    mapfile -t ntp_args < <(ntp_addr_args "$BOOTZ_CONFIG_TMP")
 
     log "starting bootz-client --mode provision"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --config-db /tmp/sonic-config.json --mode provision
