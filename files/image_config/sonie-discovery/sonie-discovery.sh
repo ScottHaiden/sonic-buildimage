@@ -518,8 +518,10 @@ option dhcp6.bootfile-url code 59 = string;
 option dhcp6.user-class code 15 = string;
 option dhcp6.name-servers code 23 = array of ip6-address;
 option dhcp6.domain-search code 24 = domain-list;
+option dhcp6.bootz-servers code 136 = text;
+option dhcp6.sntp-servers code 31 = array of ip6-address;
 
-request dhcp6.name-servers, dhcp6.domain-search, dhcp6.bootfile-url;
+request dhcp6.name-servers, dhcp6.domain-search, dhcp6.bootfile-url, dhcp6.ia-na, dhcp6.bootz-servers, dhcp6.sntp-servers;
 send dhcp6.user-class $uc_hex_str;
 EOF
       # We use a custom lease file location to separate from OS networking
@@ -550,10 +552,6 @@ EOF
       cat "$cf"
       if ! command -v hexdump >/dev/null; then echo "DEBUG: hexdump NOT FOUND"; else echo "DEBUG: hexdump found"; fi
 
-      # Use the config file and default script (we rely on lease file for bootfile-url)
-      rm -f /tmp/dhclient6_env
-
-      # Use the config file and custom script
       dhclient -6 -1 -v -cf "$cf" -lf "$lease_db" -pf /var/run/dhclient6.pid "$iface"
       local ret=$?
 
@@ -562,8 +560,6 @@ EOF
           echo "DEBUG: Checking lease db: $lease_db"
           ls -l /var/lib/dhcp/
           if [[ -f "$lease_db" ]]; then cat "$lease_db"; else echo "Lease file not found"; fi
-          echo "DEBUG: Checking captured env:"
-          if [[ -f /tmp/dhclient6_env ]]; then cat /tmp/dhclient6_env; else echo "Env file not found"; fi
       } > /dev/ttyS0 2>&1
 
       if [[ $ret -eq 0 ]]; then
@@ -572,52 +568,45 @@ EOF
          if ip -6 addr show dev "$iface" | grep -q "global"; then
              log "Interface configured with global IPv6 address."
 
-             local boot_url=""
-
-             # Check captured env first
-             if [[ -f /tmp/dhclient6_env ]]; then
-                 # shellcheck source=/dev/null
-                 . /tmp/dhclient6_env
-                 if [[ -n "$DHCP6_BOOTFILE_URL" ]]; then
-                     boot_url="$DHCP6_BOOTFILE_URL"
-                     log "Found bootfile-url in script env: $boot_url"
-                 fi
-             fi
-
-             # Fallback to lease file parsing if not found in env
-             if [[ -z "$boot_url" ]] && [[ -f "$lease_db" ]]; then
-                 # Extract the last bootfile-url (relaxed grep)
+             if [[ -f "$lease_db" ]]; then
+                 local boot_url=""
                  boot_url=$(grep -i "bootfile-url" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
                  if [[ -n "$boot_url" ]]; then
-                       log "Found bootfile-url in leases: $boot_url"
+                     log "Found bootfile-url (IPv6): $boot_url"
+                     echo "DHCP_BOOTFILE='$boot_url'" >> "$lease_file"
+                     local no_proto="${boot_url#*://}"
+                     local server_port="${no_proto%%/*}"
+                     local server="${server_port%:*}"
+                     echo "DHCP_SERVER='$server'" >> "$lease_file"
+                     echo "DHCP_TFTP='$server'" >> "$lease_file"
                  fi
-             fi
 
-             if [[ -n "$boot_url" ]]; then
-                 echo "DHCP_BOOTFILE='$boot_url'" > "$lease_file"
-
-                 # Extract Server from URL (handles http://[IPv6]:port/...)
-                 local no_proto="${boot_url#*://}"
-                 local server_port="${no_proto%%/*}"
-                 local server="${server_port%:*}"
-                 echo "DHCP_SERVER='$server'" >> "$lease_file"
-                 echo "DHCP_TFTP='$server'" >> "$lease_file"
-
-                 # Debug: Ping the server to verify reachability
-                 # Remove brackets for ping if it's an IPv6 literal
-                 local ping_server="${server#[}"
-                 ping_server="${ping_server%]}"
-                 log "Pinging server: $ping_server"
-                 ip -6 addr > /dev/ttyS0
-                 ip -6 route > /dev/ttyS0
-                 ip -6 neigh > /dev/ttyS0
-                 if [[ "$ping_server" == *:* ]]; then
-                     ping -6 -c 3 "$ping_server" || log "Ping -6 failed"
-                 else
-                     ping -c 3 "$ping_server" || log "Ping failed"
+                 local bootz6_raw=""
+                 bootz6_raw=$(grep -i "bootz-servers" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
+                 if [[ -n "$bootz6_raw" ]]; then
+                     local bootz6_parsed
+                     bootz6_parsed="$(parse_bootz_servers "$bootz6_raw")"
+                     log "Found bootz-servers (IPv6): $bootz6_parsed"
+                     echo "DHCP_BOOTZ_SERVERS='$bootz6_parsed'" >> "$lease_file"
                  fi
-             fi
 
+                 # e.g.: option dhcp6.sntp-servers 2001:db8::1,2001:db8::2;
+                 local ntp6_raw=""
+                 ntp6_raw=$(grep -i "sntp-servers" "$lease_db" | tail -n 1 | sed 's/.*sntp-servers //;s/;//' | tr ',' ' ')
+                 if [[ -n "$ntp6_raw" ]]; then
+                     log "Found sntp-servers (IPv6): $ntp6_raw"
+                     echo "DHCP_NTP_SERVERS='$ntp6_raw'" >> "$lease_file"
+                 fi
+
+                 local v6_ip v6_gw v6_hostname
+                 v6_ip=$(ip -6 -o addr show dev "$iface" | grep "scope global" | awk '{print $4}' | head -n 1)
+                 v6_gw=$(ip -6 route show | grep "^default via" | head -n 1 | awk '{print $3}')
+                 v6_hostname=$(grep "option host-name" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
+                 echo "DHCP_IP='$v6_ip'" >> "$lease_file"
+                 echo "DHCP_GW='$v6_gw'" >> "$lease_file"
+                 echo "DHCP_IFACE='$iface'" >> "$lease_file"
+                 echo "DHCP_HOSTNAME='$v6_hostname'" >> "$lease_file"
+             fi
              return 0
          fi
       fi
