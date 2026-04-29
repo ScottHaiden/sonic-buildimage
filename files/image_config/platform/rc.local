@@ -824,6 +824,9 @@ first_boot_tasks() {
             mv -f /host/old_config /etc/sonic/
             rm -rf /etc/sonic/old_config/old_config
             touch /etc/sonic/pending_config_migration
+            mkdir -p /var/lib/dhcp
+            [ -f /host/dhclient.leases ]  && mv /host/dhclient.leases  /var/lib/dhcp/dhclient.leases
+            [ -f /host/dhclient6.leases ] && mv /host/dhclient6.leases /var/lib/dhcp/dhclient6.leases
         elif [ -f /host/minigraph.xml ]; then
             migrate_legacy_config_files "/host"
             touch /etc/sonic/pending_config_migration

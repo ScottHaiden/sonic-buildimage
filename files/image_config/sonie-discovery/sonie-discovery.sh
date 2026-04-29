@@ -400,6 +400,26 @@ save_bootz_config() {
 }
 
 #######################################
+# Copy the DHCP lease file to /host for persistence across reboots.
+# Globals:
+#   lease_file
+# Arguments:
+#   None
+# Returns:
+#   None
+#######################################
+save_lease_to_host() {
+  if [[ -f /var/lib/dhcp/dhclient.leases ]]; then
+    cp /var/lib/dhcp/dhclient.leases /host/dhclient.leases
+    log "Saved IPv4 DHCP lease db to /host/dhclient.leases"
+  fi
+  if [[ -f /var/lib/dhcp/dhclient6.leases ]]; then
+    cp /var/lib/dhcp/dhclient6.leases /host/dhclient6.leases
+    log "Saved IPv6 DHCP lease db to /host/dhclient6.leases"
+  fi
+}
+
+#######################################
 # Discover installer via DHCP.
 # Globals:
 #   SONIE_PLATFORM
@@ -678,6 +698,7 @@ EOF
       if /usr/bin/bootz provision; then
         log "bootz provision succeeded"
         mv /tmp/bootz_config.json /host/bootz_config.json
+        save_lease_to_host
       else
         log "bootz provision failed"
       fi
