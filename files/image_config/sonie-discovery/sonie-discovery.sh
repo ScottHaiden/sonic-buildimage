@@ -324,6 +324,10 @@ make_str_opt() {
 discover_dhcp() {
   log "Starting DHCP discovery..."
 
+  # Kill any existing dhclient processes that may have been started by
+  # interfaces-config or a previous discovery cycle to avoid conflicts.
+  pkill -x dhclient 2>/dev/null || true
+
   local lease_file="/tmp/sonie-dhcp-lease.sh"
   rm -f "$lease_file"
 
