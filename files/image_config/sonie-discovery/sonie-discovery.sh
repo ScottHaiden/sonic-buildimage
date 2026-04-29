@@ -414,11 +414,14 @@ discover_dhcp() {
 
       local cf="/etc/dhcp/dhclient_sonie.conf"
       mkdir -p /etc/dhcp
-      # Request bootfile-name (67), tftp-server-name (66)
-      echo "request subnet-mask, broadcast-address, time-offset, routers, domain-name, domain-name-servers, host-name, bootfile-name, tftp-server-name;" > "$cf"
+      # Request bootfile-name (67), tftp-server-name (66), bootz-servers (143), ntp-servers (42)
+      {
+        echo "option bootz-servers code 143 = text;"
+        echo "request subnet-mask, broadcast-address, time-offset, routers, domain-name, domain-name-servers, host-name, bootfile-name, tftp-server-name, bootz-servers, ntp-servers, log-servers;"
+      } > "$cf"
       # Optional: Send User Class to match pxe_client if needed, but let's try default first
 
-      dhclient -4 -1 -v -cf "$cf" -lf "$lease_db" -pf /var/run/dhclient.pid
+      dhclient -4 -1 -v -cf "$cf" -pf /var/run/dhclient.pid
       local ret=$?
       if [[ $ret -eq 0 ]]; then
          log "dhclient finished successfully."
@@ -453,6 +456,41 @@ discover_dhcp() {
                      echo "DHCP_SERVER='$server'" >> "$lease_file"
                      echo "DHCP_TFTP='$server'" >> "$lease_file"
                  fi
+
+                 local bootz_raw
+                 bootz_raw=$(grep "option bootz-servers" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
+                 if [[ -n "$bootz_raw" ]]; then
+                     local bootz_parsed
+                     bootz_parsed="$(parse_bootz_servers "$bootz_raw")"
+                     log "Found bootz-servers (IPv4): $bootz_parsed"
+                     echo "DHCP_BOOTZ_SERVERS='$bootz_parsed'" >> "$lease_file"
+                 fi
+
+                 # e.g.: option ntp-servers 10.90.20.189,10.88.21.180,10.41.194.20;
+                 local ntp_raw
+                 ntp_raw=$(grep "option ntp-servers" "$lease_db" | tail -n 1 | sed 's/.*ntp-servers //;s/;//' | tr ',' ' ')
+                 if [[ -n "$ntp_raw" ]]; then
+                     log "Found ntp-servers (IPv4): $ntp_raw"
+                     echo "DHCP_NTP_SERVERS='$ntp_raw'" >> "$lease_file"
+                 fi
+
+                 # e.g.: option log-servers 10.90.20.1,10.88.21.1;
+                 local syslog_raw
+                 syslog_raw=$(grep "option log-servers" "$lease_db" | tail -n 1 | sed 's/.*log-servers //;s/;//' | tr ',' ' ')
+                 if [[ -n "$syslog_raw" ]]; then
+                     log "Found log-servers (IPv4): $syslog_raw"
+                     echo "DHCP_SYSLOG_SERVERS='$syslog_raw'" >> "$lease_file"
+                 fi
+
+                 local dhcp_ip dhcp_gw dhcp_iface dhcp_hostname
+                 dhcp_iface=$(grep "interface " "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
+                 dhcp_ip=$(ip -4 -o addr show dev "$dhcp_iface" | grep "scope global" | awk '{print $4}' | head -n 1)
+                 dhcp_gw=$(grep "routers" "$lease_db" | tail -n 1 | awk '{print $2}' | tr -d ';')
+                 dhcp_hostname=$(grep "option host-name" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
+                 echo "DHCP_IP='$dhcp_ip'" >> "$lease_file"
+                 echo "DHCP_GW='$dhcp_gw'" >> "$lease_file"
+                 echo "DHCP_IFACE='$dhcp_iface'" >> "$lease_file"
+                 echo "DHCP_HOSTNAME='$dhcp_hostname'" >> "$lease_file"
              fi
              return 0
          fi
