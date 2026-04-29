@@ -831,8 +831,11 @@ sudo cp $IMAGE_CONFIGS/config-topology/config-topology.sh $FILESYSTEM_ROOT/usr/b
 # Generate initial SONiC configuration file
 j2 files/build_templates/init_cfg.json.j2 | sudo tee $FILESYSTEM_ROOT/etc/sonic/init_cfg.json
 
-# Copy bootz script
+# Copy bootz script and service file
 sudo cp $IMAGE_CONFIGS/bootz/bootz $FILESYSTEM_ROOT/usr/bin/bootz
+sudo cp $IMAGE_CONFIGS/bootz/bootz.service $FILESYSTEM_ROOT_USR_LIB_SYSTEMD_SYSTEM/bootz.service
+echo "bootz.service" | sudo tee -a $GENERATED_SERVICE_FILE
+sudo LANG=C chroot $FILESYSTEM_ROOT systemctl enable bootz.service
 
 {% if IMAGE_TYPE == "recovery" %}
 # Configure Docker ramdisk storage service (SONIE only)
