@@ -309,6 +309,50 @@ make_str_opt() {
 }
 
 #######################################
+# Parse bootz-servers option value (DHCP option 143/136).
+# The value is a TLV sequence: each entry is a 2-byte big-endian URI
+# length followed by the URI bytes. dhclient writes it as an
+# octal-escaped quoted string in the lease file, e.g.:
+#   option bootz-servers "\000\023bootz://1.1.1.1:443\000\017bootz://2.2.2.2";
+# Arguments:
+#   $1: Raw option value string from dhclient lease file (octal-escaped)
+# Returns:
+#   Space-separated list of URIs to stdout
+#######################################
+parse_bootz_servers() {
+  local raw="$1"
+  local uris="" pos=0
+  local hex total
+  
+  # Convert the mixed escaped string into a clean hex string.
+  # hexdump produces lines of 2-character hex strings without spaces.
+  hex=$(printf '%b' "$raw" | hexdump -v -e '/1 "%02X"')
+  total=${#hex}
+
+  while [[ $pos -lt $total ]]; do
+    [[ $((pos + 4)) -gt $total ]] && break
+    # Length is 2 bytes = 4 hex chars
+    local uri_len=$(( 16#${hex:$pos:4} ))
+    pos=$((pos + 4))
+
+    [[ $((pos + uri_len * 2)) -gt $total ]] && break
+    
+    # Extract the URI hex and convert to ASCII
+    local uri_hex="${hex:$pos:$((uri_len * 2))}"
+    local uri=""
+    if [[ -n "$uri_hex" ]]; then
+      uri=$(echo -n "$uri_hex" | sed 's/\(..\)/\\x\1/g')
+      uri=$(printf '%b' "$uri")
+    fi
+    uris="${uris:+$uris }$uri"
+    
+    pos=$((pos + uri_len * 2))
+  done
+
+  echo "$uris"
+}
+
+#######################################
 # Discover installer via DHCP.
 # Globals:
 #   SONIE_PLATFORM
