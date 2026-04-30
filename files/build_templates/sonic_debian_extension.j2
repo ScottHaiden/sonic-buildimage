@@ -369,6 +369,7 @@ install_deb_package $debs_path/sonic-host-services-data_*.deb
 {% if enable_ztp == "y" %}
 # Install ZTP (and its dependencies via 'apt-get -y install -f')
 install_deb_package $debs_path/sonic-ztp_*.deb
+install_deb_package $debs_path/bootz-client_*.deb
 {% if sonic_asic_platform == "aspeed" %}
 # Default ZTP configuration for BMC (aspeed) images. config-setup seeds
 # /host/ztp/ztp_cfg.json from this template on first boot, before the ZTP

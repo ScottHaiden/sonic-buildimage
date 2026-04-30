@@ -1839,6 +1839,7 @@ SONIC_INSTALLER_IMAGE_DEBS = $(INITRAMFS_TOOLS) \
         $(SYSLOG_COUNTER) \
         $(SEDUTIL) \
         $(if $(findstring y,$(ENABLE_ZTP)),$(SONIC_ZTP)) \
+        $(if $(findstring y,$(ENABLE_ZTP)),$(bootz-client)) \
         $(SONIC_INSTALLER_EXTRA_DEBS) \
         $(if $(findstring y,$(INCLUDE_FIPS)),$(SYMCRYPT_OPENSSL)) \
         $(if $(findstring amd64,$(CONFIGURED_ARCH)),$(RASDAEMON)) \
