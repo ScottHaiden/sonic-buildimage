@@ -699,8 +699,10 @@ EOF
         log "bootz provision succeeded"
         mv /tmp/bootz_config.json /host/bootz_config.json
         save_lease_to_host
+        return 0
       else
         log "bootz provision failed"
+        return 1
       fi
 
     # Fall back to standard bootfile if no bootz-servers
