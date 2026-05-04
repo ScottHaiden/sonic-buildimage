@@ -68,14 +68,18 @@ run_cfggen() {
 cmd_boot() {
     if ! check_config; then
         log "$BOOTZ_CONFIG not present, skipping boot"
-        exit 0
+	if grep -iq "SONiC" /etc/os-release 2>/dev/null; then
+	    exit 1
+	else
+	    exit 0
+	fi
     fi
 
     local -a bootz_args ntp_args
     mapfile -t bootz_args < <(bootz_addr_args)
     mapfile -t ntp_args < <(ntp_addr_args)
 
-    log "starting bootz-client --mode report"
+    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report
     local exit_code=$?
     log "bootz-client --mode report finished with exit code $exit_code"
@@ -95,7 +99,7 @@ cmd_provision() {
     mapfile -t bootz_args < <(bootz_addr_args "$BOOTZ_CONFIG_TMP")
     mapfile -t ntp_args < <(ntp_addr_args "$BOOTZ_CONFIG_TMP")
 
-    log "starting bootz-client --mode provision"
+    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --config-db /tmp/sonic-config.json --mode provision"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --config-db /tmp/sonic-config.json --mode provision
     local exit_code=$?
     log "bootz-client --mode provision finished with exit code $exit_code"
@@ -113,8 +117,11 @@ cmd_shut() {
     local -a bootz_args ntp_args
     mapfile -t bootz_args < <(bootz_addr_args)
     mapfile -t ntp_args < <(ntp_addr_args)
-    log "starting bootz-client --mode report (shut)"
-    exec "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "Shutting down" --report-status info
+    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report --report-message \"Shutting down\" --report-status info"
+    "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "Shutting down" --report-status info
+    local exit_code=$?
+    log "bootz-client --mode report (shut) finished with exit code $exit_code"
+    return $exit_code
 }
 
 case "$1" in
