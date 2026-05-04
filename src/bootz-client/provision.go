@@ -65,7 +65,7 @@ func (bc *BootzContext) verifyResponseSignature(
 	sig := resp.GetResponseSignature()
 
 	// Validate the response signature using the verified OC
-	if err := signature.Verify(ocCert, data, []byte(sig)); err != nil {
+	if err := signature.Verify(ocCert, data, sig); err != nil {
 		return fmt.Errorf("response signature invalid: %w", err)
 	}
 
