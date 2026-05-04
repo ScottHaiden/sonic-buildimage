@@ -115,6 +115,7 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         python3-setuptools-scm \
         python3-wheel \
         python3-build \
+        python3-pefile \
         libncurses5-dev \
         texinfo \
         dh-autoreconf \
@@ -229,6 +230,7 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         cpio \
         squashfs-tools \
         zip \
+        zstd \
 # For broadcom sdk build
 {%- if CONFIGURED_ARCH == "amd64" %}
 {%- endif %}
@@ -535,7 +537,11 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         meson \
         python3-pyelftools \
         hwdata \
-        libzip-dev
+        libzip-dev \
+# For SONIE UKI build
+        systemd-boot \
+        systemd-boot-efi \
+        systemd-ukify
 
 # Remove j2cli's deprecated pkg_resources version lookup.
 COPY ["j2cli-importlib-metadata.patch", "/tmp/"]

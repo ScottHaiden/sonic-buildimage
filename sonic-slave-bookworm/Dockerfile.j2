@@ -114,6 +114,7 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         python3-setuptools \
         python3-wheel \
         python3-build \
+        python3-pefile \
         libncurses5-dev \
         texinfo \
         dh-autoreconf \
@@ -228,6 +229,7 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         cpio \
         squashfs-tools \
         zip \
+        zstd \
 # For broadcom sdk build
 {%- if CONFIGURED_ARCH == "amd64" %}
         linux-compiler-gcc-12-x86 \
@@ -472,7 +474,21 @@ RUN apt-get update && apt-get install -y eatmydata && eatmydata apt-get install 
         meson \
         python3-pyelftools \
         hwdata \
-        libzip-dev
+        libzip-dev \
+# For SONIE UKI build
+        systemd/bookworm-backports \
+        systemd-boot/bookworm-backports \
+        systemd-dev/bookworm-backports \
+        libsystemd0/bookworm-backports \
+        udev/bookworm-backports \
+        libudev1/bookworm-backports \
+        libsystemd-dev/bookworm-backports \
+        libudev-dev/bookworm-backports \
+        systemd-boot-efi/bookworm-backports \
+        systemd-sysv/bookworm-backports \
+        libpam-systemd/bookworm-backports
+
+RUN ln -sf /usr/lib/systemd/ukify /usr/bin/ukify
 
 {%- if CONFIGURED_ARCH != "arm64" and CONFIGURED_ARCH != "armhf" %}
 RUN eatmydata apt-get install -y \

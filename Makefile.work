@@ -158,9 +158,9 @@ ifeq ($(PLATFORM_ARCH),)
 endif
 
 ifeq ($(CONFIGURED_ARCH),amd64)
-TARGET_BOOTLOADER = grub
+TARGET_BOOTLOADER ?= grub
 else
-TARGET_BOOTLOADER = uboot
+TARGET_BOOTLOADER ?= uboot
 endif
 
 ifeq ($(BLDENV), trixie)

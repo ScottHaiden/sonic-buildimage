@@ -90,17 +90,26 @@ trap on_error ERR
 
 echo "Installing SONiC"
 
-
 if [[ "$BOOT_FIRMWARE" == "UEFI" ]]; then
     efi_vars=${DISK%.img}_vars.fd
     cp /usr/share/OVMF/OVMF_VARS_4M.fd $efi_vars
     uefi_options="-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd -drive if=pflash,format=raw,file=$efi_vars"
 fi
 
+CDROM_ARG=""
+BOOT_ARG=""
+if [ -f "$ONIE_RECOVERY_ISO" ]; then
+    CDROM_ARG="-cdrom $ONIE_RECOVERY_ISO"
+    BOOT_ARG="-boot order=cd,once=d"
+else
+    echo "No recovery ISO provided, attempting to boot from installer disk"
+    BOOT_ARG="-boot once=d"
+fi
+
 /usr/bin/kvm -m $MEM \
     -machine "q35,smm=on" \
     -name "onie" \
-    -boot "order=cd,once=d" -cdrom "$ONIE_RECOVERY_ISO" \
+    $BOOT_ARG $CDROM_ARG \
     ${uefi_options} \
     -device virtio-net,netdev=onienet \
     -netdev user,id=onienet \

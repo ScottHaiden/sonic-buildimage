@@ -14,7 +14,7 @@ fstab_files()
 }
 
 get_fstypes_boot() {
-    get_fstype_fstab /host
+    get_fsck_type_fstab /host
 }
 
 for type in $(get_fstypes_boot | sort | uniq); do

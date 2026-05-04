@@ -10,6 +10,9 @@ USER = $(shell id -un)
 UID = $(shell id -u)
 GUID = $(shell id -g)
 
+# Check for stale .screen lock file
+$(shell if [ -f .screen ] && ! pgrep -f update_screen.sh > /dev/null; then echo "Warning: Removing stale .screen lock file" >&2; rm -f .screen; fi)
+
 ifeq ($(SONIC_IMAGE_VERSION),)
 	override SONIC_IMAGE_VERSION := $(shell export BUILD_TIMESTAMP=$(BUILD_TIMESTAMP) && export BUILD_NUMBER=$(BUILD_NUMBER) && . functions.sh && sonic_get_version)
 endif
@@ -307,7 +310,18 @@ PDDF_SUPPORT = n
 endif
 export PDDF_SUPPORT
 
-include $(RULES_PATH)/*.mk
+# Include all other .mk files from the rules directory, excluding the sonie-specific
+# ones which are handled explicitly.
+include $(filter-out $(RULES_PATH)/sonie-%.mk, $(wildcard $(RULES_PATH)/*.mk))
+
+# Explicitly include sonie-uki.mk after other rules to ensure variables like
+# DOCKER_DATABASE are defined before they are used in sonie-uki.mk.
+include $(RULES_PATH)/sonie-uki.mk
+
+# Explicitly include sonie-image.mk last to ensure it is processed after its
+# dependencies have been defined.
+include $(RULES_PATH)/sonie-image.mk
+
 ifneq ($(CONFIGURED_PLATFORM), undefined)
 ifeq ($(PDDF_SUPPORT), y)
 PDDF_DIR = pddf
@@ -545,6 +559,7 @@ $(info "SBOM_FORMAT"                     : "$(SBOM_FORMAT)")
 $(info "SBOM_SCAN_TOOL"                  : "$(SBOM_SCAN_TOOL)")
 $(info "SBOM_INCLUDE_LICENSES"           : "$(SBOM_INCLUDE_LICENSES)")
 $(info "SBOM_STRICT"                     : "$(SBOM_STRICT)")
+$(info "TARGET_BOOTLOADER"               : "$(TARGET_BOOTLOADER)")
 $(info )
 else
 $(info SONiC Build System for $(CONFIGURED_PLATFORM):$(CONFIGURED_ARCH))
@@ -600,7 +615,6 @@ ifeq ($(BUILD_WITH_BAZEL_WHEN_AVAILABLE),y)
 $(foreach pkg,$(SONIC_RFS_TARGETS) $(IXGBE_DRIVER) $(GENL_PACKET_MODULE), \
         $(eval $(pkg)_DEP_FILES += $(SONIC_BAZEL_KERNEL_INPUTS) tools/bazel/kernel/packages.py MODULE.bazel))
 endif
-
 
 ###############################################################################
 ## Generic rules section
@@ -761,7 +775,6 @@ $(addprefix $(DEBS_PATH)/, $(SONIC_COPY_DEBS)) : $(DEBS_PATH)/% : .platform \
 	$(call sbom_emit_fragment,$(DEBS_PATH)/$*,COPY_DEB,,,$($*_DEPENDS),$($*_RDEPENDS),)
 
 	$(FOOTER)
-
 
 SONIC_TARGET_LIST += $(addprefix $(DEBS_PATH)/, $(SONIC_COPY_DEBS))
 
@@ -1131,7 +1144,6 @@ $(SONIC_INSTALL_DEBS) : $(DEBS_PATH)/%-install : .platform $$(addsuffix -install
 	done $(LOG)
 	$(FOOTER)
 
-
 ###############################################################################
 ## Python packages
 ###############################################################################
@@ -1458,6 +1470,9 @@ $(addprefix $(TARGET_PATH)/, $(DOCKER_IMAGES)) : $(TARGET_PATH)/%.gz : .platform
 		$$(addsuffix -install,$$(addprefix $(DEBS_PATH)/,$$($$*.gz_INSTALL_DEBS))) \
 		$$($$*.gz_PATH)/Dockerfile.j2 \
 		$(call dpkg_depend,$(TARGET_PATH)/%.gz.dep)
+	$(info DEBUG: Starting recipe for $@)
+	git config --global --add safe.directory '*' || true
+
 	$(HEADER)
 
 	# Load the target deb from DPKG cache
@@ -1475,6 +1490,7 @@ $(addprefix $(TARGET_PATH)/, $(DOCKER_IMAGES)) : $(TARGET_PATH)/%.gz : .platform
 		mkdir -p $(TARGET_PATH)/vcache/$* $($*.gz_PATH)/vcache $(LOG)
 		sudo mount --bind $($*.gz_DEBS_PATH) $($*.gz_PATH)/debs $(LOG)
 		sudo mount --bind $($*.gz_FILES_PATH) $($*.gz_PATH)/files $(LOG)
+		mkdir -p $(PYTHON_DEBS_PATH) $(LOG)
 		sudo mount --bind $(PYTHON_DEBS_PATH) $($*.gz_PATH)/python-debs $(LOG)
 		sudo mount --bind $(PYTHON_WHEELS_PATH) $($*.gz_PATH)/python-wheels $(LOG)
 		# Export variables for j2. Use path for unique variable names, e.g. docker_orchagent_debs
@@ -1510,6 +1526,7 @@ $(addprefix $(TARGET_PATH)/, $(DOCKER_IMAGES)) : $(TARGET_PATH)/%.gz : .platform
 			--build-arg uid=$(UID) \
 			--build-arg guid=$(GUID) \
 			--build-arg docker_container_name=$($*.gz_CONTAINER_NAME) \
+			--build-arg STRIP_SAIDEBS=$(STRIP_SAIDEBS) \
 			--build-arg frr_user_uid=$(FRR_USER_UID) \
 			--build-arg frr_user_gid=$(FRR_USER_GID) \
 			--build-arg SONIC_VERSION_CACHE=$(SONIC_VERSION_CACHE) \
@@ -1761,7 +1778,6 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_RFS_TARGETS)) : $(TARGET_PATH)/% : \
 					--archive "$@" $(if $(vs_host_base_cache),--host-base-receipt artifacts/vs/host-base-cache.json)
 			)
 		fi
-
 	fi
 
 	$(FOOTER)
@@ -2075,7 +2091,7 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 	j2 -f env files/initramfs-tools/arista-convertfs.j2 onie-image.conf > files/initramfs-tools/arista-convertfs
 
 	$(if $($*_DOCKERS),
-		j2 files/build_templates/sonic_debian_extension.j2 > sonic_debian_extension.sh
+		IMAGE_TYPE=$($*_IMAGE_TYPE) j2 files/build_templates/sonic_debian_extension.j2 > sonic_debian_extension.sh
 		chmod +x sonic_debian_extension.sh,
 	)
 
@@ -2101,6 +2117,7 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 		IMAGE_TYPE=$($*_IMAGE_TYPE) \
 		TARGET_PATH=$(TARGET_PATH) \
 		ONIE_IMAGE_PART_SIZE=$(ONIE_IMAGE_PART_SIZE) \
+		XBOOTLDR_PART_SIZE=$(XBOOTLDR_PART_SIZE) \
 		SONIC_ENFORCE_VERSIONS=$(SONIC_ENFORCE_VERSIONS) \
 		TRUSTED_GPG_URLS=$(TRUSTED_GPG_URLS) \
 		BUILD_PACKAGES_URL=$(BUILD_PACKAGES_URL) \
@@ -2130,6 +2147,7 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 		TARGET_MACHINE=$(dep_machine) \
 		IMAGE_TYPE=$($*_IMAGE_TYPE) \
 		ONIE_IMAGE_PART_SIZE=$(ONIE_IMAGE_PART_SIZE) \
+		XBOOTLDR_PART_SIZE=$(XBOOTLDR_PART_SIZE) \
 		SONIC_ENABLE_IMAGE_SIGNATURE="$(SONIC_ENABLE_IMAGE_SIGNATURE)" \
 		SECURE_UPGRADE_MODE="$(SECURE_UPGRADE_MODE)" \
 		SECURE_UPGRADE_DEV_SIGNING_KEY="$(SECURE_UPGRADE_DEV_SIGNING_KEY)" \
@@ -2141,7 +2159,8 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 		SIGNING_CERT="$(SIGNING_CERT)" \
 		CA_CERT="$(CA_CERT)" \
 		TARGET_PATH="$(TARGET_PATH)" \
-			./build_image.sh $(LOG)
+		SONIE_INSTALLER_PAYLOAD="$(TARGET_PATH)/$($*_RFS_DEPENDS)" \
+			./build_image.sh $@ $(LOG)
 
 		printf '%s\n' $${installer_images} | \
 			awk -F'|' -v machine="$(dep_machine)" \
@@ -2183,13 +2202,13 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 	)
 
 	$(foreach docker, $($*_DOCKERS), \
-		rm -f *$($(docker:-dbg.gz=.gz)_CONTAINER_NAME).sh
-		rm -f $($(docker:-dbg.gz=.gz)_CONTAINER_NAME).service
-		rm -f $($(docker:-dbg.gz=.gz)_CONTAINER_NAME)@.service
+		rm -f $(if $($(docker:-dbg.gz=.gz)_MACHINE),$($(docker:-dbg.gz=.gz)_MACHINE)_$($(docker:-dbg.gz=.gz)_CONTAINER_NAME).sh,$($(docker:-dbg.gz=.gz)_CONTAINER_NAME).sh); \
+		rm -f $($(docker:-dbg.gz=.gz)_CONTAINER_NAME).service; \
+		rm -f $($(docker:-dbg.gz=.gz)_CONTAINER_NAME)@.service; \
 	)
 
 	$(if $($*_DOCKERS),
-		rm sonic_debian_extension.sh,
+		rm -f sonic_debian_extension.sh,
 	)
 
 	# Provide a hook that modules may use for post-build activities

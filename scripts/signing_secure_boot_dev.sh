@@ -80,7 +80,7 @@ do
     # grep filename from full path
     efi_filename=$(echo $efi | grep -o '[^/]*$')
 
-    if echo $efi_filename | grep -e "shim" -e "grub" -e "mm"; then
+    if echo $efi_filename | grep -e "shim" -e "grub" -e "mm" -e "systemd-boot"; then
 
         clean_file ${efi}-signed
 

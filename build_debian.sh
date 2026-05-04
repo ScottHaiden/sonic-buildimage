@@ -1,6 +1,6 @@
 #!/bin/bash
 ## This script is to automate the preparation for a debian file system, which will be used for
-## an ONIE installer image.
+## an installer image.
 ##
 ## USAGE:
 ##   USERNAME=username PASSWORD=password ./build_debian
@@ -83,6 +83,10 @@ fi
     echo "Error: Invalid ONIE_IMAGE_PART_SIZE in onie image config file"
     exit 1
 }
+[ -n "$XBOOTLDR_PART_SIZE" ] || {
+    echo "Error: Invalid XBOOTLDR_PART_SIZE in onie image config file"
+    exit 1
+}
 [ -n "$INSTALLER_PAYLOAD" ] || {
     echo "Error: Invalid INSTALLER_PAYLOAD in onie image config file"
     exit 1
@@ -148,29 +152,44 @@ if [[ ${SONIC_VS_UNPERSONALIZED_BASE:-} == y ]]; then
     scripts/vs_host_base_state.sh check-inputs
 fi
 
+if [[ "${IMAGE_TYPE}" == "recovery" ]]; then
+  HOSTNAME=sonie
+  FILESYSTEM_ROOT="${FILESYSTEM_ROOT}-${TARGET_MACHINE}-recovery"
+fi
+
 ## Check if not a last stage of RFS build
 if [[ $RFS_SPLIT_LAST_STAGE != y ]]; then
 
 ## Prepare the file system directory
-if [[ -d $FILESYSTEM_ROOT ]]; then
-    sudo rm -rf $FILESYSTEM_ROOT || die "Failed to clean chroot directory"
+if [[ -d $FILESYSTEM_ROOT && -f $FILESYSTEM_ROOT/etc/debian_version ]]; then
+    echo "[INFO] Debian base system already exists, skipping debootstrap."
+else
+    if [[ -d $FILESYSTEM_ROOT ]]; then
+        sudo umount -R -f -l $FILESYSTEM_ROOT || true
+        sudo rm -rf $FILESYSTEM_ROOT || die "Failed to clean chroot directory"
+    fi
+    mkdir -p $FILESYSTEM_ROOT
+    mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR
+    touch $FILESYSTEM_ROOT/$PLATFORM_DIR/firsttime
+
+    bootloader_packages=""
+    if [[ "$TARGET_BOOTLOADER" = grub ]]; then
+        mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR/grub
+        bootloader_packages="grub2-common"
+        if [[ $CONFIGURED_ARCH == amd64 ]]; then
+            bootloader_packages="$bootloader_packages grub-efi-amd64-bin"
+        elif [[ $CONFIGURED_ARCH == arm64 ]]; then
+            bootloader_packages="$bootloader_packages grub-efi-arm64-bin"
+        fi
+    fi
+
+    ## ensure proc is mounted
+    sudo mount proc /proc -t proc || true
+
+    ## Build the host debian base system
+    echo '[INFO] Build host debian base system...'
+    TARGET_PATH=$TARGET_PATH scripts/build_debian_base_system.sh $CONFIGURED_ARCH $IMAGE_DISTRO $FILESYSTEM_ROOT $http_proxy
 fi
-mkdir -p $FILESYSTEM_ROOT
-mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR
-touch $FILESYSTEM_ROOT/$PLATFORM_DIR/firsttime
-
-bootloader_packages=""
-if [ "$TARGET_BOOTLOADER" != "aboot" ]; then
-    mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR/grub
-    bootloader_packages="grub2-common"
-fi
-
-## ensure proc is mounted
-sudo mount proc /proc -t proc || true
-
-## Build the host debian base system
-echo '[INFO] Build host debian base system...'
-TARGET_PATH=$TARGET_PATH scripts/build_debian_base_system.sh $CONFIGURED_ARCH $IMAGE_DISTRO $FILESYSTEM_ROOT $http_proxy
 
 # Prepare buildinfo
 sudo SONIC_VERSION_CACHE=${SONIC_VERSION_CACHE} \
@@ -188,12 +207,24 @@ sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "echo '127.0.0.1       localhos
 ## Config basic fstab
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "proc /proc proc defaults 0 0" >> /etc/fstab'
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "sysfs /sys sysfs defaults 0 0" >> /etc/fstab'
+sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/tmp tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
+sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/containers tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
+if [[ "$TARGET_BOOTLOADER" == "systemd-boot" ]]; then
+    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "/dev/sda2 /boot vfat defaults 0 2" >> /etc/fstab'
+    sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "/dev/sda2 /efi vfat defaults 0 2" >> /etc/fstab'
+fi
 
 ## Setup proxy
 [ -n "$http_proxy" ] && sudo /bin/bash -c "echo 'Acquire::http::Proxy \"$http_proxy\";' > $FILESYSTEM_ROOT/etc/apt/apt.conf.d/01proxy"
 
 trap_push 'sudo LANG=C chroot $FILESYSTEM_ROOT umount /proc || true'
 sudo LANG=C chroot $FILESYSTEM_ROOT mount proc /proc -t proc
+
+# Bind mount /dev and /sys for apt/gpg
+trap_push 'sudo umount $FILESYSTEM_ROOT/dev || true'
+sudo mount --bind /dev $FILESYSTEM_ROOT/dev
+trap_push 'sudo umount $FILESYSTEM_ROOT/sys || true'
+sudo mount --bind /sys $FILESYSTEM_ROOT/sys
 ## Note: mounting is necessary to makedev and install linux image
 echo '[INFO] Mount all'
 ## Output all the mounted device for troubleshooting
@@ -209,11 +240,15 @@ sudo cp files/apt/apt.conf.d/{81norecommends,apt-{clean,gzip-indexes,no-language
 
 ## Note: set lang to prevent locale warnings in your chroot
 sudo LANG=C chroot $FILESYSTEM_ROOT apt-get -y update
+
+
+
+
 sudo LANG=C chroot $FILESYSTEM_ROOT apt-get -y upgrade
 
 echo '[INFO] Install and setup eatmydata'
 sudo LANG=C chroot $FILESYSTEM_ROOT apt-get -y install eatmydata
-sudo LANG=C chroot $FILESYSTEM_ROOT ln -s /usr/bin/eatmydata /usr/local/bin/dpkg
+sudo LANG=C chroot $FILESYSTEM_ROOT ln -sf /usr/bin/eatmydata /usr/local/bin/dpkg
 echo 'Dir::Bin::dpkg "/usr/local/bin/dpkg";' | sudo tee $FILESYSTEM_ROOT/etc/apt/apt.conf.d/00image-install-eatmydata > /dev/null
 ## Note: dpkg hook conflict with eatmydata
 sudo LANG=C chroot $FILESYSTEM_ROOT rm /usr/local/sbin/dpkg -f
@@ -446,7 +481,9 @@ sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y in
     sysfsutils              \
     e2fsprogs               \
     squashfs-tools          \
+    dosfstools              \
     $bootloader_packages    \
+    systemd-boot            \
     rsyslog                 \
     rsyslog-relp            \
     screen                  \
@@ -480,6 +517,13 @@ sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y in
     nvme-cli                \
     rsync
 
+
+
+if [[ "${IMAGE_TYPE}" == "recovery" ]]; then
+    sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT ln -sf /lib/systemd/systemd /init
+    sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT ln -sf /lib/systemd/system/initrd.target lib/systemd/system/default.target
+fi
+
 sudo cp files/initramfs-tools/pzstd $FILESYSTEM_ROOT/etc/initramfs-tools/hooks/pzstd
 sudo chmod +x $FILESYSTEM_ROOT/etc/initramfs-tools/hooks/pzstd
 
@@ -505,9 +549,6 @@ sudo LANG=c chroot $FILESYSTEM_ROOT chmod 600 /etc/shadow
 sudo LANG=c chroot $FILESYSTEM_ROOT chmod 644 /etc/passwd
 sudo LANG=c chroot $FILESYSTEM_ROOT chmod 644 /etc/group
 
-# Needed to install kdump-tools
-sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "mkdir -p /etc/initramfs-tools/conf.d"
-sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "echo 'MODULES=most' >> /etc/initramfs-tools/conf.d/driver-policy"
 
 install_slave_initramfs_hooks
 
@@ -545,13 +586,13 @@ sudo sed -i 's/LOAD_KEXEC=true/LOAD_KEXEC=false/' $FILESYSTEM_ROOT/etc/default/k
 run_organization_build_hook post-kexec-configuration
 
 # Ensure that 'logrotate-config.service' is set as a dependency to start before 'logrotate.service'.
-sudo mkdir $FILESYSTEM_ROOT/etc/systemd/system/logrotate.service.d
+sudo mkdir -p $FILESYSTEM_ROOT/etc/systemd/system/logrotate.service.d
 sudo cp files/image_config/logrotate/logrotateOverride.conf $FILESYSTEM_ROOT/etc/systemd/system/logrotate.service.d/logrotateOverride.conf
 
 ## Remove sshd host keys, and will regenerate on first sshd start
 sudo rm -f $FILESYSTEM_ROOT/etc/ssh/ssh_host_*_key*
 sudo cp files/sshd/host-ssh-keygen.sh $FILESYSTEM_ROOT/usr/local/bin/
-sudo mkdir $FILESYSTEM_ROOT/etc/systemd/system/ssh.service.d
+sudo mkdir -p $FILESYSTEM_ROOT/etc/systemd/system/ssh.service.d
 sudo cp files/sshd/override.conf $FILESYSTEM_ROOT/etc/systemd/system/ssh.service.d/override.conf
 
 # Mask systemd-ssh-generator: SONiC manages ssh.service directly and does not
@@ -603,7 +644,6 @@ EOF
 # Configure sshd to listen for v4 and v6 connections
 sudo sed -i 's/^#ListenAddress 0.0.0.0/ListenAddress 0.0.0.0/' $FILESYSTEM_ROOT/etc/ssh/sshd_config
 sudo sed -i 's/^#ListenAddress ::/ListenAddress ::/' $FILESYSTEM_ROOT/etc/ssh/sshd_config
-
 # Use libpam_systemd, since that's now needed for limiting login sessions
 sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y install libpam-systemd
 
@@ -638,6 +678,7 @@ sudo mkdir -p $FILESYSTEM_ROOT/var/run/redis
 
 run_organization_build_hook post-package-setup
 
+if [[ "${IMAGE_TYPE}" != "recovery" ]]; then
 ## Config DHCP for eth0
 sudo tee -a $FILESYSTEM_ROOT/etc/network/interfaces > /dev/null <<EOF
 
@@ -645,10 +686,13 @@ auto eth0
 allow-hotplug eth0
 iface eth0 inet dhcp
 EOF
+fi
 
 sudo cp files/dhcp/rfc3442-classless-routes $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d
-sudo cp files/dhcp/sethostname $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
-sudo cp files/dhcp/sethostname6 $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
+if [[ "${IMAGE_TYPE}" != "recovery" ]]; then
+    sudo cp files/dhcp/sethostname $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
+    sudo cp files/dhcp/sethostname6 $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
+fi
 sudo cp files/dhcp/graphserviceurl $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
 sudo cp files/dhcp/snmpcommunity $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
 sudo cp files/dhcp/vrf $FILESYSTEM_ROOT/etc/dhcp/dhclient-exit-hooks.d/
@@ -745,6 +789,7 @@ if [[ $RFS_SPLIT_LAST_STAGE == y ]]; then
             --session "$SONIC_VS_RFS_HANDOFF_SESSION" --root "$FILESYSTEM_ROOT" \
             --archive "$TARGET_PATH/$RFS_SQUASHFS_NAME"; then
         sudo fuser -vm $FILESYSTEM_ROOT || true
+        unmount-recursively "${FILESYSTEM_ROOT}" || true
         sudo rm -rf $FILESYSTEM_ROOT
         installer_timed rootfs-extract sudo unsquashfs -d "$FILESYSTEM_ROOT" "$rootfs_archive"
     fi
@@ -857,10 +902,11 @@ sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "echo 0 > /etc/fips/fips_enable
 if [[ $SECURE_UPGRADE_MODE == 'dev' || $SECURE_UPGRADE_MODE == "prod" ]]; then
     echo "Secure Boot support build stage: Starting .."
 
-    # debian secure boot dependencies
-    sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y install      \
-        shim-unsigned \
-        grub-efi
+    boot_packages=""
+    [[ "$TARGET_BOOTLOADER" == "grub" ]] && boot_packages="shim-unsigned grub-efi"
+    if [[ -n "$boot_packages" ]]; then
+        sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y install $boot_packages
+    fi
 
     if [ ! -f $SECURE_UPGRADE_SIGNING_CERT ]; then
         echo "Error: SONiC SECURE_UPGRADE_SIGNING_CERT=$SECURE_UPGRADE_SIGNING_CERT key missing"
@@ -1036,8 +1082,7 @@ sudo LANG=C chroot $FILESYSTEM_ROOT fuser -km /proc || true
 sudo timeout 15s bash -c 'until LANG=C chroot $0 umount /proc; do sleep 1; done' $FILESYSTEM_ROOT || true
 
 ## Prepare empty directory to trigger mount move in initramfs-tools/mount_loop_root, implemented by patching
-sudo mkdir $FILESYSTEM_ROOT/host
-
+sudo mkdir -p $FILESYSTEM_ROOT/host
 
 if [[ "$CHANGE_DEFAULT_PASSWORD" == "y" ]]; then
     ## Expire default password for existing users that can do login

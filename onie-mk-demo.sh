@@ -17,6 +17,7 @@ onie_image_part_size="$9"
 onie_installer_payload="${10}"
 cert_file="${11}"
 key_file="${12}"
+target_bootloader="${13:-grub}"
 
 shift 9
 
@@ -133,7 +134,14 @@ sed -i -e "s/%%DEMO_TYPE%%/$demo_type/g" \
        -e "s/%%ONIE_IMAGE_PART_SIZE%%/$onie_image_part_size/" \
        -e "s/%%EXTRA_CMDLINE_LINUX%%/$EXTRA_CMDLINE_LINUX/" \
        -e "s@%%OUTPUT_RAW_IMAGE%%@$output_raw_image@" \
+       -e "s/%%TARGET_BOOTLOADER%%/$target_bootloader/" \
     $tmp_installdir/install.sh || clean_up 1
+
+    if [ "$target_bootloader" = "systemd-boot" ]; then
+        echo "Copying systemd-bootx64.efi from build environment..."
+        cp /usr/lib/systemd/boot/efi/systemd-bootx64.efi "$tmp_installdir/" || clean_up 1
+    fi
+
 echo -n "."
 cp -r $onie_installer_payload $tmp_installdir || clean_up 1
 echo -n "."

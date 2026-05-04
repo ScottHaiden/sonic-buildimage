@@ -66,3 +66,17 @@ sonic_get_version() {
         echo "${branch_name}.${BUILD_NUMBER}${dirty:--$(git rev-parse --short HEAD)}" | sed 's/\//_/g'
     fi
 }
+
+unmount-recursively() {
+  local rootdir="$1"; shift
+
+  local abspath="$(cd -P "${rootdir}" && pwd)"
+
+  # find all mounts that are either exactly abspath, or begin with abspath plus
+  # a slash.
+  awk -v path="${abspath}" -v regex="^${abspath}/" \
+      '$2 == path || $2 ~ regex { print $2; }' \
+      /proc/mounts \
+    | sort -r \
+    | xargs -rt sudo umount
+}
