@@ -40,20 +40,27 @@ ntp_addr_args() {
 # Move the downloaded config to /host/old_config so that a subsequent SONiC boot can use it
 run_cfggen() {
     if [[ ! -f /tmp/sonic-config.json ]]; then
-        log "no sonic-config.json found, skipping cfggen"
-        return
+        log "no sonic-config.json found, cannot run cfggen" >&2
+        return 1
     fi
 
-    local sku
+    local sku sku_args=()
     sku=$(arista syseeprom | awk '/^SKU:/ {print $2}')
     if [[ -z "$sku" ]]; then
-        log "could not read SKU from arista syseeprom, skipping cfggen"
-        return
+        log "could not read SKU from arista syseeprom, running cfggen without -k"
+    else
+        sku_args=(-k "$sku")
     fi
 
-    log "running sonic-cfggen on /tmp/sonic-config.json with SKU $sku"
-    sonic-cfggen -j /tmp/sonic-config.json -k "$sku" --print-data > /host/old_config/config_db.json
-    log "config saved to /host/old_config/config_db.json"
+    log "running sonic-cfggen on /tmp/sonic-config.json${sku:+ with SKU $sku}"
+    sonic-cfggen -j /tmp/sonic-config.json "${sku_args[@]}" --print-data > /host/old_config/config_db.json
+    local exit_code=$?
+    if [[ $exit_code -ne 0 ]]; then
+        log "sonic-cfggen failed with exit code $exit_code" >&2
+    else
+        log "config saved to /host/old_config/config_db.json"
+    fi
+    return $exit_code
 }
 
 # This is invoked by systemd during boot. In SONIE, we'll return early because bootz config
