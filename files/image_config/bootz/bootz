@@ -77,7 +77,9 @@ cmd_boot() {
 
     log "starting bootz-client --mode report"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report
-    log "bootz-client --mode report finished with exit code $?"
+    local exit_code=$?
+    log "bootz-client --mode report finished with exit code $exit_code"
+    return $exit_code
 }
 
 # This can be invoked to run the bootz-client in the 'provision' mode which will download the bootz
