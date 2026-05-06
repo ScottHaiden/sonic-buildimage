@@ -488,7 +488,7 @@ discover_dhcp() {
       } > "$cf"
       # Optional: Send User Class to match pxe_client if needed, but let's try default first
 
-      dhclient -4 -1 -v -cf "$cf" -pf /var/run/dhclient.pid
+      dhclient -4 -1 -v -cf "$cf" -lf "$lease_db" -pf /var/run/dhclient.pid
       local ret=$?
       if [[ $ret -eq 0 ]]; then
          log "dhclient finished successfully."
@@ -552,7 +552,7 @@ discover_dhcp() {
                  local dhcp_ip dhcp_gw dhcp_iface dhcp_hostname
                  dhcp_iface=$(grep "interface " "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
                  dhcp_ip=$(ip -4 -o addr show dev "$dhcp_iface" | grep "scope global" | awk '{print $4}' | head -n 1)
-                 dhcp_gw=$(grep "routers" "$lease_db" | tail -n 1 | awk '{print $2}' | tr -d ';')
+                 dhcp_gw=$(grep "routers" "$lease_db" | tail -n 1 | awk '{print $3}' | tr -d ';')
                  dhcp_hostname=$(grep "option host-name" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
                  echo "DHCP_IP='$dhcp_ip'" >> "$lease_file"
                  echo "DHCP_GW='$dhcp_gw'" >> "$lease_file"
