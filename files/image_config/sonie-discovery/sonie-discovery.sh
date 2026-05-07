@@ -420,6 +420,30 @@ save_lease_to_host() {
 }
 
 #######################################
+# Clear DHCP-derived shell state from a previous discovery cycle.
+# The sourced lease file only sets options present in the current lease,
+# so omitted options must be explicitly unset before the next attempt.
+# Arguments:
+#   None
+# Returns:
+#   None
+#######################################
+reset_dhcp_state() {
+  unset \
+    DHCP_BOOTFILE \
+    DHCP_SERVER \
+    DHCP_TFTP \
+    DHCP_BOOTZ_SERVERS \
+    DHCP_NTP_SERVERS \
+    DHCP_SYSLOG_SERVERS \
+    DHCP_IP \
+    DHCP_GW \
+    DHCP_IFACE \
+    DHCP_HOSTNAME \
+    DHCP_VIVSO
+}
+
+#######################################
 # Discover installer via DHCP.
 # Globals:
 #   SONIE_PLATFORM
@@ -434,6 +458,7 @@ save_lease_to_host() {
 #######################################
 discover_dhcp() {
   log "Starting DHCP discovery..."
+  reset_dhcp_state
 
   # Kill any existing dhclient processes that may have been started by
   # interfaces-config or a previous discovery cycle to avoid conflicts.
@@ -743,6 +768,8 @@ EOF
 #   0 if found, 1 otherwise
 #######################################
 discover_waterfall() {
+  reset_dhcp_state
+
   # Try generic waterfall paths on presumed servers
   if [[ -f "/tmp/sonie-dhcp-lease.sh" ]]; then
     # shellcheck source=/dev/null
