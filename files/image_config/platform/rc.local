@@ -24,12 +24,8 @@ for x in $(< /proc/cmdline); do
             # We want /host/image-A
             loop_path="${x#loop=}"
             loop_dir="$(dirname "$loop_path")"
-            # loop_dir is /image-A
-            if [[ "$loop_dir" != /* ]]; then
-                echo "Error: loop_dir does not start with '/': $loop_dir" >&2
-                exit 1
-            fi
-            SONIC_IMAGE_DIR="/host${loop_dir}"
+            # loop_dir is something like /image-A
+            SONIC_IMAGE_DIR="/host/${loop_dir#/}"
             ;;
     esac
 done
