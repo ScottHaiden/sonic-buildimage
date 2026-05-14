@@ -19,6 +19,46 @@ is_mounted() {
     /proc/mounts
 }
 
+# Recursively unmounts a device by first resolving one current mountpoint.
+umount_recursive() {
+    local dev="$1"
+    local proc_mounts="${proc_mounts:-/proc/mounts}"
+    local raw_mountpoint mountpoint
+
+    # /proc/mounts format is:
+    #   $1 = mounted source (device, bind source, tmpfs, ...)
+    #   $2 = mountpoint
+    # Example:
+    #   /dev/nvme0n1p3 /host ext4
+    #   /dev/nvme0n1p2 /host/boot vfat
+    if ! raw_mountpoint="$(awk -v dev="$dev" '$1 == dev { print $2; exit }' "$proc_mounts")"; then
+        log_error "Failed to read mount info for $dev from $proc_mounts"
+        return 1
+    fi
+
+    if [ -z "$raw_mountpoint" ]; then
+        log_info "No mountpoint found for $dev"
+        return 0
+    fi
+
+    # /proc/mounts escapes spaces and tabs in mountpoints, so decode the path
+    # before passing it to umount.
+    mountpoint="$(printf '%b' "$raw_mountpoint")"
+
+    # Use a mountpoint path here because recursive unmount (-R) does not work
+    # with a device name. umount -A removes all targets for this filesystem,
+    # and -R tears down nested mounts such as /host/boot first.
+    # umount -A works only when /etc/mtab is a symlink to /proc/mounts;
+    # systemd has mandated that setup since v227, more than 10 years ago.
+    umount -A -R "$mountpoint" || {
+        log_error "Failed to recursively unmount $mountpoint for $dev"
+        return 1
+    }
+
+    log_info "Unmounted $dev via $mountpoint"
+    return 0
+}
+
 # Appends a command to a trap, preserving existing traps.
 _trap_push() {
     local next="${1}"
