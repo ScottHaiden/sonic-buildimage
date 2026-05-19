@@ -724,7 +724,12 @@ EOF
         log "bootz provision succeeded"
         mv /tmp/bootz_config.json /host/bootz_config.json
         save_lease_to_host
-        return 0
+        log "Rebooting after successful bootz provision..."
+        reboot || {
+          log "Failed to reboot after successful bootz provision"
+          return 1
+        }
+        exit 0
       else
         log "bootz provision failed"
         return 1
