@@ -235,7 +235,13 @@ resolve_ovmf_paths() {
     "/usr/share/edk2/ovmf"
   )
 
-  local code_names=("OVMF_CODE.fd" "OVMF_CODE_4M.fd")
+  # Decide which OVMF implementation to use based on secure_boot.
+  local -a code_names
+  case "${secure_boot:-0}" in
+    0) code_names+=("OVMF_CODE.fd" "OVMF_CODE_4M.fd") ;;
+    1) code_names+=("OVMF_CODE.secboot.fd" "OVMF_CODE_4M.secboot.fd") ;;
+    *) echo "Invalid value ${secure_boot} for secure_boot"; exit 2 ;;
+  esac
   local vars_names=("OVMF_VARS.fd" "OVMF_VARS_4M.fd")
 
   for path in "${ovmf_search_paths[@]}"; do
@@ -683,7 +689,6 @@ main() {
       --mount type=bind,source="$(readlink -f "sonie-test-trixie/templates")",target=/etc/qemu-runner/templates,readonly \
       -e GRUB_FILE="${test_grub_file}" \
       -e QEMU_MEMORY="24G" \
-      -e DIRECT_BOOT \
       -e KERNEL_CMDLINE="${KERNEL_CMDLINE:-}" \
       -e ENABLE_RECOVERY_MENU="${ENABLE_RECOVERY_MENU}" \
       "$TEST_IMAGE_NAME" \

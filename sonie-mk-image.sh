@@ -107,11 +107,6 @@ main() {
   find "${tmp_installdir}" -name "*.orig" -delete
   find "${tmp_installdir}" -name "*.zip" -delete
   find "${tmp_installdir}" -name "tmp.*" -delete
-  if [[ "${target_bootloader}" == "systemd-boot" ]]; then
-    rm -f "${tmp_installdir}/bootloader_state_machine.grub"
-    echo "Copying systemd-bootx64.efi from build environment..."
-    cp /usr/lib/systemd/boot/efi/systemd-bootx64.efi "${tmp_installdir}/"
-  fi
   cp onie-image.conf "${tmp_installdir}/"
   if [[ -r "onie-image-${arch}.conf" ]]; then
     cp "onie-image-${arch}.conf" "${tmp_installdir}/"

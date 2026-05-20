@@ -532,7 +532,7 @@ launch_qemu() {
     -drive if=pflash,format=raw,readonly=on,file="/ovmf_code.fd"
     -drive if=pflash,format=raw,file="${CLIENT_OVMF_VARS}"
     -drive if=none,id=disk0,format=raw,file="${CLIENT_DISK_IMG}"
-    -device virtio-blk-pci,drive=disk0
+    -device ide-hd,bus=ide.0,drive=disk0
     -netdev tap,id=net0,ifname=tap0,script=no,downscript=no
     -device "virtio-net-pci,netdev=net0,mac=${CLIENT_MAC},csum=off"
     -chardev "socket,id=chrtpm,path=${TPM_DIR}/swtpm-sock"

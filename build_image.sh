@@ -706,25 +706,46 @@ build_sonie_image() {
 
          cp "$PAYLOAD_UKI" "$payload_stage/$uki_name"
 
-         # Handle Signed Grub
-         local signed_grub="${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi/monolithic/grubx64.efi"
-         if [ -f "${signed_grub}" ]; then
-             echo "Adding signed grubx64.efi to payload"
-             cp "${signed_grub}" "$payload_stage/grubx64.efi"
-         else
-             echo "WARN: Signed Grub not found at ${signed_grub}"
-         fi
+         case "${TARGET_BOOTLOADER}" in
+           grub)
+             # Handle Signed Grub
+             local signed_grub="${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi/monolithic/grubx64.efi"
+             if [ -f "${signed_grub}" ]; then
+                 echo "Adding signed grubx64.efi to payload"
+                 cp "${signed_grub}" "$payload_stage/grubx64.efi"
+             else
+                 echo "WARN: Signed Grub not found at ${signed_grub}"
+             fi
 
-         # Handle /grub content
-         echo "Adding requisite /grub content to payload..."
-         if [ -d "${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi" ]; then
-             mkdir -p "$payload_stage/grub/x86_64-efi"
-             cp -r "${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi"/* "$payload_stage/grub/x86_64-efi/" || true
-         fi
-         if [ -d "${FILESYSTEM_ROOT}/usr/share/grub" ]; then
-             mkdir -p "$payload_stage/grub/fonts"
-             cp -r "${FILESYSTEM_ROOT}/usr/share/grub"/*.pf2 "$payload_stage/grub/fonts/" || true
-         fi
+             # Handle /grub content
+             echo "Adding requisite /grub content to payload..."
+             if [ -d "${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi" ]; then
+                 mkdir -p "$payload_stage/grub/x86_64-efi"
+                 cp -r "${FILESYSTEM_ROOT}/usr/lib/grub/x86_64-efi"/* "$payload_stage/grub/x86_64-efi/" || true
+             fi
+             if [ -d "${FILESYSTEM_ROOT}/usr/share/grub" ]; then
+                 mkdir -p "$payload_stage/grub/fonts"
+                 cp -r "${FILESYSTEM_ROOT}/usr/share/grub"/*.pf2 "$payload_stage/grub/fonts/" || true
+             fi
+             ;;
+           systemd-boot)
+             local bundle_sdboot=""
+
+             local cands=("${FILESYSTEM_ROOT}"/usr/lib/systemd/boot/efi/systemd-bootx64.efi{-signed,})
+             local c; for c in "${cands[@]}"; do
+               [ ! -f "${c}" ] && continue
+               bundle_sdboot="${c}"
+               break
+             done
+
+             if [ -z "${bundle_sdboot}" ]; then
+               echo "Failed to find a systemd-boot EFI to bundle into the installer payload!"
+               exit 1
+             fi
+
+             cp "${bundle_sdboot}" "${payload_stage}/systemd-bootx64.efi"
+             ;;
+         esac
 
          # Create the zip
          # pushd/popd to zip relative paths

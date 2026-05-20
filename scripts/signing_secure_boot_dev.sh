@@ -96,6 +96,14 @@ do
     fi
 done
 
+# Create a symlink with .signed for systemd-boot, so that bootctl install will
+# find the signed copy.
+if [ -e "${FS_ROOT}/usr/lib/systemd/boot/efi/systemd-bootx64.efi-signed" ]; then
+  sudo ln -fs \
+    "systemd-bootx64.efi-signed" \
+    "${FS_ROOT}/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed"
+fi
+
 ######################
 ## vmlinuz signing
 ######################

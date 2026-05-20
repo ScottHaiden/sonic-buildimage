@@ -365,25 +365,16 @@ ensure_keys() {
 sign_image() {
   ensure_keys
 
-  if ! sbsign --key "${SIGNING_KEY}" \
-              --cert "${SIGNING_CERT}" \
-              --output "${OUTPUT_RECOVERY_IMAGE}" \
+  echo "Signing image ${OUTPUT_RECOVERY_IMAGE:?} with key ${SIGNING_KEY:?}..."
+  if ! sbsign --key "${SIGNING_KEY:?}" \
+              --cert "${SIGNING_CERT:?}" \
+              --output "${OUTPUT_RECOVERY_IMAGE:?}" \
               "${OUTPUT_RECOVERY_IMAGE}.tmp"; then
-    echo "Signing with real key failed, trying db key..."
-    # Ensure db keys exist if fallback needed
-    if [[ ! -f "db.key" ]]; then
-        openssl req -new -x509 -newkey rsa:2048 -keyout db.key -out db.crt -nodes -days 1 -subj "/CN=DB/"
-    fi
-    if ! sbsign --key db.key \
-           --cert db.crt \
-           --output "${OUTPUT_RECOVERY_IMAGE}" \
-           "${OUTPUT_RECOVERY_IMAGE}.tmp"; then
-      echo "WARNING: sbsign failed (likely due to file size). Using unsigned image."
-      cp "${OUTPUT_RECOVERY_IMAGE}.tmp" "${OUTPUT_RECOVERY_IMAGE}"
-    fi
+    echo "Signing failed, aborting build..." >&2
+    rm -f "${OUTPUT_RECOVERY_IMAGE:?}.tmp"
+    exit 1
   fi
-  rm "${OUTPUT_RECOVERY_IMAGE}.tmp"
-
+  rm -f "${OUTPUT_RECOVERY_IMAGE:?}.tmp"
 }
 
 #######################################

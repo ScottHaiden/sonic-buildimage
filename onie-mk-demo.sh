@@ -137,11 +137,6 @@ sed -i -e "s/%%DEMO_TYPE%%/$demo_type/g" \
        -e "s/%%TARGET_BOOTLOADER%%/$target_bootloader/" \
     $tmp_installdir/install.sh || clean_up 1
 
-    if [ "$target_bootloader" = "systemd-boot" ]; then
-        echo "Copying systemd-bootx64.efi from build environment..."
-        cp /usr/lib/systemd/boot/efi/systemd-bootx64.efi "$tmp_installdir/" || clean_up 1
-    fi
-
 echo -n "."
 cp -r $onie_installer_payload $tmp_installdir || clean_up 1
 echo -n "."
