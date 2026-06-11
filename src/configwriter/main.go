@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Arista Networks, Inc.  All rights reserved.
+// Arista Networks, Inc. Confidential and Proprietary.
+
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+
+	_ "configwriter/bootconfig"
+	"configwriter/writer"
+)
+
+func main() {
+	inputFile := flag.String("input", "",
+		"path to input JSON boot config file")
+	outputRoot := flag.String("output-root", ".",
+		"root prefix for all output paths, mainly for testing")
+	flag.Parse()
+
+	if *inputFile == "" {
+		fmt.Fprintf(os.Stderr,
+			"usage: configwriter -input <file> [-output-root <dir>]\n")
+		os.Exit(1)
+	}
+
+	// Input JSON has top-level sections keyed by name, e.g.:
+	// { "boot_config": {...}, "authz": {...}, "pathz": {...},
+	//   "certz_profiles": {...}, "credentials": {...} }
+	data, err := os.ReadFile(*inputFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "reading input: %v\n", err)
+		os.Exit(1)
+	}
+
+	var sections map[string]json.RawMessage
+	if err := json.Unmarshal(data, &sections); err != nil {
+		fmt.Fprintf(os.Stderr, "parsing JSON: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg := &writer.Config{OutputRoot: *outputRoot}
+
+	for name, raw := range sections {
+		w := writer.GetWriter(name)
+		if err := w.Write(cfg, name, raw); err != nil {
+			fmt.Fprintf(os.Stderr,
+				"writing section %q: %v\n", name, err)
+			os.Exit(1)
+		}
+	}
+}
