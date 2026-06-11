@@ -1,0 +1,209 @@
+{
+  "boot_config": {
+    "vendor_config": "dHJhY2UgQWdlbnQxIHNldHRpbmcgMQp0cmFjZSBBZ2VudDIgc2V0dGluZyAyCmhvc3RuYW1lIGZvbwpiYW5uZXIgbG9naW4KZ3JlZXRpbmdzCkVPRg==",
+    "oc_config": "eyJvcGVuY29uZmlnLXN5c3RlbTpzeXN0ZW0iOnsiY29uZmlnIjp7Imhvc3RuYW1lIjoiYmFyIiwibW90ZC1iYW5uZXIiOiJoZWxsbyJ9LCJzZXNzaW9uIjp7ImNvbmZpZyI6eyJtYXgtaGlzdG9yeS1zaXplIjo5OX19fX0=",
+    "dynamic_vendor_config": "dHJhY2UgQWdlbnQxIHNldHRpbmcgOTk5CnRyYWNlIEFnZW50MiBzZXR0aW5nIDk5OQp0cmFjZSBBZ2VudDMgc2V0dGluZyAzCmJhbm5lciBsb2dpbgpiYXoKRU9GCm1hbmFnZW1lbnQgc3NoCmNvbm5lY3Rpb24gbGltaXQgNDI=",
+    "dynamic_oc_config": "ewogICJzeXN0ZW0iOiB7CiAgICAiY29uZmlnIjogewogICAgICAibW90ZC1iYW5uZXIiOiAiYmF6IgogICAgfSwKICAgICJhYWEiOiB7CiAgICAgICJnbG9iYWwiOiB7CiAgICAgICAgInJhZGl1cyI6IHsKICAgICAgICAgICJjb25maWciOiB7CiAgICAgICAgICAgICJ0aW1lb3V0IjogMTIzCiAgICAgICAgICB9CiAgICAgICAgfQogICAgICB9CiAgICB9LAogICAgInNzaC1zZXJ2ZXIiOiB7CiAgICAgICJjb25maWciOiB7CiAgICAgICAgInNlc3Npb24tbGltaXQiOiAxMAogICAgICB9CiAgICB9LAogICAgInNlc3Npb24iOiB7CiAgICAgICJjb25maWciOiB7CiAgICAgICAgIm1heC1oaXN0b3J5LXNpemUiOiAxMSwKICAgICAgICAiZW5hYmxlLWRpZmYiOiB0cnVlCiAgICAgIH0KICAgIH0KICB9Cn0="
+  },
+  "authz": {
+    "version": "20250212-191333.471938",
+    "created_on": "1739387613",
+    "policy": "{\"name\":\"nonprod\", \"deny_rules\":[{\"name\":\"gnoi deny rule\", \"source\":{}, \"request\":{\"paths\":[\"/gnoi.sonic.SonicService/ShowTechsupport\", \"/gnoi.sonic.SonicService/Sum\", \"/gnoi.sonic.SonicService/CopyConfig\", \"/gnoi.sonic.SonicService/ImageInstall\", \"/gnoi.sonic.SonicService/ImageRemove\", \"/gnoi.sonic.SonicService/ImageDefault\", \"/gnoi.sonic.SonicService/Authenticate\", \"/gnoi.sonic.SonicService/Refresh\", \"/gnoi.sonic.SonicService/ClearNeighbors\"]}}], \"allow_rules\":[{\"name\":\"gNSIv0 allow rule\", \"source\":{\"principals\":[\"*/netinfra-biglab-test-jobs-dedicated\", \"*/netsec-planet-club-worker\", \"*/netsec-planet-club-worker-qual-jobs\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnsi.authz.AuthzManagement/Rotate\", \"/gnsi.pathz.PathzManagement/Rotate\", \"/gnsi.pathz.PathzManagement/Install\", \"/gnsi.certificate.CertificateManagement/Rotate\", \"/gnsi.certificate.CertificateManagement/Install\", \"/gnsi.ssh.Ssh/MutateAccountCredentials\", \"/gnsi.ssh.Ssh/MutateHostCredentials\", \"/gnsi.console.Console/MutateAccountPassword\"]}}, {\"name\":\"gNSIv1 allow rule\", \"source\":{\"principals\":[\"*/netinfra-biglab-test-jobs-dedicated\", \"*/netsec-planet-club-worker\", \"*/netsec-planet-club-worker-qual-jobs\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnsi.authz.v1.Authz/Rotate\", \"/gnsi.pathz.v1.Pathz/Rotate\", \"/gnsi.certz.v1.Certz/Rotate\", \"/gnsi.certz.v1.Certz/AddProfile\", \"/gnsi.certz.v1.Certz/GetProfileList\", \"/gnsi.credentialz.v1.Credentialz/GetPublicKeys\", \"/gnsi.credentialz.v1.Credentialz/RotateAccountCredentials\", \"/gnsi.credentialz.v1.Credentialz/RotateHostParameters\", \"/openconfig.attestz.TpmAttestzService/Attest\"]}}, {\"name\":\"GuitarUser allow rule\", \"source\":{\"principals\":[\"*/wbb-integration-tests-guitar\"]}, \"request\":{\"paths\":[\"/gnoi.system.System/Reboot\", \"/gnoi.system.System/RebootStatus\", \"/gnoi.system.System/CancelReboot\", \"/gnoi.system.System/Ping\", \"/gnoi.factory_reset.FactoryReset/Start\", \"/gnsi.authz.v1.Authz/Rotate\", \"/gnsi.pathz.v1.Pathz/Rotate\", \"/gnsi.certz.v1.Certz/Rotate\", \"/gnsi.certz.v1.Certz/AddProfile\", \"/gnsi.certz.v1.Certz/GetProfileList\", \"/gnsi.credentialz.v1.Credentialz/RotateAccountCredentials\", \"/gnsi.credentialz.v1.Credentialz/RotateHostParameters\"]}}, {\"name\":\"gnmi capabilities allow rule\", \"source\":{\"principals\":[\"*/b4-monitor\", \"*/b4-test-jobs\", \"*/b4-test-jobs-dedicated\", \"*/b4-testing\", \"*/fabric-ncs\", \"*/jupiter-monitor\", \"*/minicluster-monitor\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/network-control-alphanet\", \"*/network-control-jupiter-test\", \"*/network-control-popgate\", \"*/network-telemetry-pictor-sandbox-jobs\", \"*/platforms-ncs\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnmi.gNMI/Capabilities\"]}}, {\"name\":\"gnmi get allow rule\", \"source\":{\"principals\":[\"*/b4-monitor\", \"*/b4-test-jobs\", \"*/b4-test-jobs-dedicated\", \"*/b4-testing\", \"*/fabric-ncs\", \"*/jupiter-monitor\", \"*/jupiterx-test-jobs\", \"*/minicluster-monitor\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/netmark-biglab-test-jobs\", \"*/network-access-caelum-prod-be-jobs\", \"*/network-control-alphanet\", \"*/network-control-b4\", \"*/network-control-b4-osfe-test\", \"*/network-control-jupiter-colo-osfe-test\", \"*/network-control-jupiter-colo-test\", \"*/network-control-jupiter-osfe-test\", \"*/network-control-jupiter-test\", \"*/network-control-minicluster-osfe-test\", \"*/network-control-popgate\", \"*/network-telemetry-pictor-sandbox-jobs\", \"*/nms-chemia-admin-backend-dev-jobs\", \"*/nms-chemia-burnin-backend-dev-jobs\", \"*/nms-chemia-config-backend-dev-jobs\", \"*/nms-chemia-install-backend-dev-jobs\", \"*/nms-chemia-link-qualification-backend-dev-jobs\", \"*/nms-chemia-reboot-backend-dev-jobs\", \"*/planet-castello-eng-jobs\", \"*/platforms-ncs\", \"*/platforms-ncs-osfe\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\", \"nms-switch-install-switch-install-ncs-server\", \"nms-switch-install-switch-install-ncs-server-dev-jobs\", \"nms-switch-install-switch-install-ncs-server-preprod-jobs\", \"nms-switch-install-switch-install-server\", \"nms-switch-install-switch-install-server-dev-jobs\", \"switch-install-dev-job\", \"switch-install-prod\"]}, \"request\":{\"paths\":[\"/gnmi.gNMI/Get\"]}}, {\"name\":\"gnmi set allow rule\", \"source\":{\"principals\":[\"*/b4-test-jobs\", \"*/b4-test-jobs-dedicated\", \"*/b4-testing\", \"*/fabric-ncs\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/network-control-alphanet\", \"*/network-control-b4\", \"*/network-control-jupiter-colo-test\", \"*/network-control-jupiter-test\", \"*/network-control-popgate\", \"*/platforms-ncs\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnmi.gNMI/Set\"]}}, {\"name\":\"gnmi subscribe allow rule\", \"source\":{\"principals\":[\"*/b4-monitor\", \"*/b4-test-jobs\", \"*/b4-test-jobs-dedicated\", \"*/b4-testing\", \"*/fabric-ncs\", \"*/jupiter-monitor\", \"*/minicluster-monitor\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/netmark-biglab-test-jobs\", \"*/network-control-alphanet\", \"*/network-control-b4\", \"*/network-control-b4-osfe-test\", \"*/network-control-jupiter-colo-osfe-test\", \"*/network-control-jupiter-colo-test\", \"*/network-control-jupiter-osfe-test\", \"*/network-control-jupiter-test\", \"*/network-control-jupiter-testing\", \"*/network-control-minicluster-osfe-test\", \"*/network-control-popgate\", \"*/network-crochet\", \"*/network-crochet-eng-jobs\", \"*/network-crochet-nonprod\", \"*/network-entity-management\", \"*/network-entity-management-nonprod\", \"*/network-telemetry-pictor-sandbox-jobs\", \"*/nms-chemia-admin-backend\", \"*/nms-chemia-admin-backend-dev-jobs\", \"*/nms-chemia-burnin-backend\", \"*/nms-chemia-burnin-backend-dev-jobs\", \"*/nms-chemia-config-backend\", \"*/nms-chemia-config-backend-dev-jobs\", \"*/nms-chemia-install-backend\", \"*/nms-chemia-install-backend-dev-jobs\", \"*/nms-chemia-link-qualification-backend\", \"*/nms-chemia-link-qualification-backend-dev-jobs\", \"*/nms-chemia-reboot-backend\", \"*/nms-chemia-reboot-backend-dev-jobs\", \"*/nms-switch-install-switch-install-ncs-server-dev-jobs\", \"*/nms-switch-install-switch-install-server\", \"*/nms-switch-install-switch-install-server-dev-jobs\", \"*/planet-castello-eng-jobs\", \"*/platforms-ncs\", \"*/platforms-ncs-osfe\", \"*/switch-install-dev-job\", \"*/switch-install-prod\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnmi.gNMI/Subscribe\"]}}, {\"name\":\"gnoi system time and TunnelCommand allow rule\", \"source\":{\"principals\":[\"*/netinfra-biglab-test-jobs-dedicated\", \"*/network-access-caelum-prod-be-jobs\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnoi.system.System/Time\", \"/gpins.gnoi.Debug/TunnelCommand\"]}}, {\"name\":\"Chemia and test proxy allow rule\", \"source\":{\"principals\":[\"*/b4-test-jobs\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/netmark-biglab-test-jobs\", \"*/network-control-b4-osfe-test\", \"*/network-control-jupiter-colo-osfe-test\", \"*/network-control-jupiter-osfe-test\", \"*/network-control-minicluster-osfe-test\", \"*/network-entity-management\", \"*/network-entity-management-nonprod\", \"*/nms-chemia-admin-backend\", \"*/nms-chemia-admin-backend-dev-jobs\", \"*/nms-chemia-burnin-backend\", \"*/nms-chemia-burnin-backend-dev-jobs\", \"*/nms-chemia-config-backend\", \"*/nms-chemia-config-backend-dev-jobs\", \"*/nms-chemia-install-backend\", \"*/nms-chemia-install-backend-dev-jobs\", \"*/nms-chemia-link-qualification-backend\", \"*/nms-chemia-link-qualification-backend-dev-jobs\", \"*/nms-chemia-reboot-backend\", \"*/nms-chemia-reboot-backend-dev-jobs\", \"*/planet-castello-eng-jobs\", \"*/platforms-ncs-osfe\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnoi.system.System/Reboot\", \"/gnoi.system.System/RebootStatus\", \"/gnoi.system.System/CancelReboot\", \"/gnoi.system.System/SwitchControlProcessor\", \"/gnoi.diag.Diag/StartBERT\", \"/gnoi.diag.Diag/StopBERT\", \"/gnoi.diag.Diag/GetBERTResult\", \"/gnoi.os.OS/Install\", \"/gnoi.os.OS/Activate\", \"/gnoi.os.OS/Verify\", \"/gpins.gnoi.Racetrack/StartRacetrack\", \"/gpins.gnoi.Burnin/StartBurnin\", \"/gpins.gnoi.Burnin/StopBurnin\", \"/gpins.gnoi.Burnin/GetBurninResult\", \"/gpins.gnoi.Lds/LdsCommand\", \"/gpins.gnoi.PacketLinkQual/StartPacketQualification\", \"/gpins.gnoi.PacketLinkQual/StopPacketQualification\", \"/gpins.gnoi.PacketLinkQual/GetPacketQualificationResult\", \"/gnoi.factory_reset.FactoryReset/Start\", \"/gnoi.packet_link_qualification.LinkQualification/*\"]}}, {\"name\":\"Switch install allow rule\", \"source\":{\"principals\":[\"*/nms-switch-install-switch-install-ncs-server-dev-jobs\", \"*/nms-switch-install-switch-install-server\", \"*/nms-switch-install-switch-install-server-dev-jobs\", \"*/switch-install-dev-job\", \"*/switch-install-prod\"]}, \"request\":{\"paths\":[\"/gnoi.factory_reset.FactoryReset/Start\", \"/gnoi.system.System/Reboot\", \"/gnoi.system.System/RebootStatus\", \"/gnoi.system.System/CancelReboot\", \"/gnoi.os.OS/Install\", \"/gnoi.os.OS/Activate\", \"/gnoi.os.OS/Verify\"]}}, {\"name\":\"ServerReflection allow rule\", \"source\":{\"principals\":[\"*/netinfra-biglab-test-jobs-dedicated\", \"*/netmark-biglab-test-jobs\", \"*/network-control-b4-osfe-test\", \"*/network-control-jupiter-colo-osfe-test\", \"*/network-control-jupiter-osfe-test\", \"*/network-control-minicluster-osfe-test\", \"*/network-entity-management\", \"*/network-entity-management-nonprod\", \"*/nms-chemia-admin-backend\", \"*/nms-chemia-admin-backend-dev-jobs\", \"*/nms-chemia-burnin-backend\", \"*/nms-chemia-burnin-backend-dev-jobs\", \"*/nms-chemia-config-backend\", \"*/nms-chemia-config-backend-dev-jobs\", \"*/nms-chemia-install-backend\", \"*/nms-chemia-install-backend-dev-jobs\", \"*/nms-chemia-link-qualification-backend\", \"*/nms-chemia-link-qualification-backend-dev-jobs\", \"*/nms-chemia-reboot-backend\", \"*/nms-chemia-reboot-backend-dev-jobs\", \"*/nms-switch-install-switch-install-ncs-server-dev-jobs\", \"*/nms-switch-install-switch-install-server\", \"*/nms-switch-install-switch-install-server-dev-jobs\", \"*/planet-castello-eng-jobs\", \"*/planet-services-tools\", \"*/platforms-ncs-osfe\", \"*/switch-install-dev-job\", \"*/switch-install-prod\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo\"]}}, {\"name\":\"SFE allow rule\", \"source\":{\"principals\":[\"*/b4-test-jobs\", \"*/b4-test-jobs-dedicated\", \"*/b4-testing\", \"*/fabric-ncs\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/network-control-alphanet\", \"*/network-control-jupiter-colo-test\", \"*/network-control-jupiter-test\", \"*/network-control-popgate\", \"*/platforms-ncs\", \"*/platforms-ncs-gpm\", \"*/platforms-ncs-nvsfe\", \"*/platforms-ncs-osfe\", \"*/platforms-nw-qa\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gribi.gRIBI/*\", \"/p4.v1.P4Runtime/Write\", \"/p4.v1.P4Runtime/Read\", \"/p4.v1.P4Runtime/SetForwardingPipelineConfig\", \"/p4.v1.P4Runtime/GetForwardingPipelineConfig\", \"/p4.v1.P4Runtime/StreamChannel\", \"/p4.v1.P4Runtime/Capabilities\"]}}, {\"name\":\"test proxy and biglab flex allow rule\", \"source\":{\"principals\":[\"*/netinfra-biglab-test-jobs-dedicated\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnoi.healthz.Healthz/Get\", \"/gnoi.healthz.Healthz/Acknowledge\", \"/gnoi.healthz.Healthz/Artifact\", \"/gpins.gnoi.BlackBoxTest/SetTransceiverState\", \"/gpins.gnoi.BlackBoxTest/SetHardwareLinkState\", \"/gpins.gnoi.BlackBoxTest/SetAlarm\", \"/gpins.gnoi.BlackBoxTest/VerifyState\", \"/gpins.gnoi.WhiteBoxTest/SetControllerConnectionState\", \"/gpins.gnoi.WhiteBoxTest/InjectFailure\", \"/gnoi.file.File/Remove\"]}}, {\"name\":\"GPINs driver allow rule\", \"source\":{\"principals\":[\"*/jupiterx-test-jobs\", \"*/netmark-biglab-test-jobs\", \"*/network-control-b4-osfe-test\", \"*/network-control-jupiter-colo-osfe-test\", \"*/network-control-jupiter-osfe-test\", \"*/network-control-minicluster-osfe-test\", \"*/nms-chemia-admin-backend-dev-jobs\", \"*/nms-chemia-burnin-backend-dev-jobs\", \"*/nms-chemia-config-backend-dev-jobs\", \"*/nms-chemia-install-backend-dev-jobs\", \"*/nms-chemia-link-qualification-backend-dev-jobs\", \"*/nms-chemia-reboot-backend-dev-jobs\", \"*/planet-castello-eng-jobs\", \"*/platforms-ncs-osfe\"]}, \"request\":{\"paths\":[\"/gnoi.healthz.Healthz/Get\", \"/gnoi.healthz.Healthz/Acknowledge\", \"/gnoi.healthz.Healthz/Artifact\", \"/gnoi.system.System/Reboot\", \"/gpins.gnoi.BlackBoxTest/SetHardwareLinkState\", \"/gpins.gnoi.BlackBoxTest/VerifyState\", \"/gpins.gnoi.WhiteBoxTest/SetControllerConnectionState\", \"/gpins.gnoi.WhiteBoxTest/InjectFailure\"]}}, {\"name\":\"VRMU Proxy allow rule\", \"source\":{\"principals\":[\"datacenter-software-power-health-yossarian-collector\", \"datacenter-software-power-health-yossarian-collector-dev-jobs\", \"datacenter-software-vrmu-leaf\", \"datacenter-software-vrmu-leaf-dev-jobs\", \"dc-cooling-control-npi-jobs\", \"ikea-prod\", \"netinfra-biglab-test-jobs-dedicated\", \"platforms-services-power-proxy\", \"switchstack-test-jobs\"]}, \"request\":{\"paths\":[\"/vrmu.proxy.Proxy/Forward\", \"/vrmu.proxy.Proxy/HttpForward\", \"/vrmu.proxy.Proxy/ServeStatus\", \"/vrmu.proxy.Proxy/ForwardStream\", \"/vrmu.proxy.Proxy/GetSwitchportMap\"]}}, {\"name\":\"caelum additional allow rule\", \"source\":{\"principals\":[\"*/network-access-caelum-prod-be-jobs\"]}, \"request\":{\"paths\":[\"/gnoi.system.System/Reboot\", \"/gnoi.system.System/RebootStatus\", \"/gnoi.system.System/CancelReboot\", \"/gnoi.diag.Diag/StartBERT\", \"/gnoi.diag.Diag/StopBERT\", \"/gnoi.diag.Diag/GetBERTResult\", \"/gnoi.os.OS/Install\", \"/gnoi.os.OS/Activate\", \"/gnoi.os.OS/Verify\", \"/gnoi.factory_reset.FactoryReset/Start\", \"/gnoi.healthz.Healthz/Acknowledge\", \"/gnoi.healthz.Healthz/Artifact\", \"/gnoi.healthz.Healthz/Check\", \"/gnoi.healthz.Healthz/Get\"]}}, {\"name\":\"Acctz allow rule\", \"source\":{\"principals\":[\"*/b4-monitor\", \"*/network-telemetry-netbox\", \"*/wbb-integration-tests-guitar\"]}, \"request\":{\"paths\":[\"/gnsi.acctz.v1.Acctz/*\", \"/gnsi.acctz.v1.AcctzStream/*\"]}}, {\"name\":\"Gnpsi allow rule\", \"source\":{\"principals\":[\"*/b4-test-jobs\", \"*/gtib-testing\", \"*/netinfra-biglab-test-jobs-dedicated\", \"*/network-gtib-gnpsi-collector\", \"*/sysinfra-gpins-test-jobs\", \"*/sysinfra-gpins-test-users\"]}, \"request\":{\"paths\":[\"/gnpsi.gNPSI/Subscribe\"]}}, {\"name\":\"GGN proxy allow rule\", \"source\":{\"principals\":[\"*/gep-proxy-jobs\", \"*/ggn-engprod-grpc-transparent-proxy\", \"*/ggn-engprod-grpc-transparent-proxy-dev-jobs\", \"*/platforms-ncs\"]}, \"request\":{\"paths\":[\"/gnmi.gNMI/*\", \"/gnoi.file.File/*\", \"/gnoi.factory_reset.FactoryReset/*\", \"/gnoi.healthz.Healthz/*\", \"/gnoi.os.OS/*\", \"/gnoi.packet_link_qualification.LinkQualification/*\", \"/gnoi.system.System/*\", \"/gnsi.acctz.v1.Acctz/*\", \"/gnsi.authz.v1.Authz/*\", \"/gnsi.certz.v1.Certz/*\", \"/gnsi.credentialz.v1.Credentialz/*\", \"/gribi.gRIBI/*\", \"/p4.v1.P4Runtime/*\"]}}, {\"name\":\"Enrollz allow rule\", \"source\":{\"principals\":[\"*/tpm-enrollz-enrollz-server\", \"*/tpm-enrollz-enrollz-server-dev-jobs\"]}, \"request\":{\"paths\":[\"/openconfig.attestz.TpmEnrollzService/GetIakCert\", \"/openconfig.attestz.TpmEnrollzService/RotateOIakCert\"]}}]}"
+  },
+  "pathz": {
+    "version": "version-1",
+    "created_on": "1632779276520673693",
+    "policy": {
+      "rules": [
+        {
+          "user": "bob",
+          "path": {
+            "elem": [
+              {
+                "name": "network-instances"
+              },
+              {
+                "name": "network-instance",
+                "key": {
+                  "name": "*"
+                }
+              }
+            ]
+          },
+          "action": "ACTION_DENY",
+          "mode": "MODE_READ"
+        }
+      ],
+      "groups": [
+        {
+          "name": "engineers",
+          "users": [
+            {
+              "name": "bob"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "certz_profiles": {
+    "profiles": [
+      {
+        "ssl_profile_id": "tls",
+        "certz": {
+          "entities": [
+            {
+              "version": "1-3ed51b6e_89a6f795_e3824a5f_42c0033f_5727bf58",
+              "created_on": "1737481434",
+              "certificate_chain": {
+                "certificate": {
+                  "type": "CERTIFICATE_TYPE_X509",
+                  "encoding": "CERTIFICATE_ENCODING_PEM",
+                  "raw_certificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUUzekNDQXNlZ0F3SUJBZ0lCZXpBTkJna3Foa2lHOXcwQkFRc0ZBREFQTVEwd0N3WURWUVFERXdSeWIyOTAKTUNJWUR6QXdNREV3TVRBeE1EQXdNREF3V2hnUE1qSTJNVEV5TXpFd01EQXdNREJhTUE4eERUQUxCZ05WQkFNVApCSEp2YjNRd2dnSWlNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUNEd0F3Z2dJS0FvSUNBUURWYWlzbU5ka09jUVZZCjBrc0tVbUhRYnB3TkluNmtadmZBb05reUpTMm10QTZtMVhTUzMwS3NqNkE2WEZjTnNzaWxQRThkM0U3WCs5bWMKUWNlcitWMERXdkV0M1ZtRUhIOUpOa2lINERSMzNiR3ZGdWwxVG5zNVRHbWJpY09RT1hEQTdXM0h1aTB2dUZUOAp0YTdxVGx1SHB1d3RJWmZhOFpncGtiV0xJNUdqT3NFL0FFRTJaN2c0NUFpWVlhNFlGMU05SEpwemVKbDVBbzdoCjNIRmlyV3g1ZnRwL0RoY1Y5aFBhc1k5Z3ZMbUpUWm56SnV4eHBuK1JPdGZRUVNMWmJrZDM0Q0dWREh2WXhjVWoKUWFYRUM1YUVTVkQ2ekJqdkZkNnFCNElGK2ZZU0JGN0VEM0xyMnkySEtpUkIyc2dkVG83Ry9YOXdUR0R4U0M4YQpXT2NuRmxFVDM4eVVhSXlCbTNLY2ROMytmT2RsU0V3ZGZOQ2VKTXEzRU9IN1JTMmEzZFIyU3JqY0tqV1pTNnUzCmdNQjR3ZlBZSjdzR0ZGQ0pyQmZCWmpZcGVzQnFXUE9ucXdPSzVmcUxMbHVLVDVVYmptblFweTdVQWtLOHcwc3kKcXVnU0lYSXBkbU9jR1F3VS9BcVJGVDUxdDZFYXorcFFnN3NDaTJWV1Z2Vk9WazArc003Y1lqZmVINEVwb2JoQgpITmFTRWtyZUhHWUNVL2g0Q1RhWmd4aUJFWTQyRlRSOTRiSkl1aW9FSjRnZUFWQTBaYzRzSVRCNFZtOU5UZXE3CmUwYm9TbnU0MndiZE5jcUE4SlZnMGhBRDJ3M1RBOUFUM2w2VUREVFhJRStVNm1GaHNDQTBWZWF1TXBDTXhBQnYKVEtva0hQSTlxUTc1bnZSdytRT0UrOGM0OGFTck53SURBUUFCbzBJd1FEQU9CZ05WSFE4QkFmOEVCQU1DQWFZdwpEd1lEVlIwVEFRSC9CQVV3QXdFQi96QWRCZ05WSFE0RUZnUVU3MVpxeGJxNWdweXRoMmdxekVWS1hBMlNKL013CkRRWUpLb1pJaHZjTkFRRUxCUUFEZ2dJQkFFejhVOEJtb2JmMUxsRDNtNlVVKzNVWWF1dkNJNmU4aFR1dFZWS3kKM1JjQjFScUZ6ZDNOckpWbGsxZ0QrUWdhakJhMjF4Mlp2NXlaVGtyM2EwOGoyMllBMVVnV2pLOCtjeUVuVHVDTwp4QkZEcStGUmdRQXl3KzN1OVhoaUxscko4eHJQaFpsT2lVZS9GM2hvc1Zxakd4S3lmWE45MHQ1SEdVdkw0b09LClJobGRMYlVYUWdSY29IVjZqamQ4ZFBJcmk3TkJ0K3FJV3l1eVhuSFdUSlk1a0ljY3BrMCtZY3dZTnpxMjMyd0UKOW81MDlSYlVFK2tQN2ZIMDN6eG5VdVo3bHVFSksxVnZ4ZitIZkhGQzg3cHVHTmxsT0dhdGdTREhORzhkMnkvZgpMNU8zNy9SSVJuZ3hyQnhBZmZzTGs1MUdVUGxaTkw1WWc4Si9OSTZwOTVyYlU2Sms3YUg4dEE0bzYySWpZWElzClhRMUo0OVFxK3N2cmxpZEVha0hZQytURXBzUHRpUUFZTzA5UUJ0azEwZXVJVDVwQ0dNL2cyRkpHZTdSMnFYa2EKZWYvRnRlOVFXRWtJejdmS3lta09OVENwMW1XdGF6NS9hUkVodCtuL3NEOHBWeTdXTDRWY1MvRFpjYktlbkJGVgpKT2crZnRqME5hampCYkNObDI0RldYQ2MzZkVqOC80YzdQeURCU3UxWWRqdWFYMUk1UlJCcUp5U3hja3d5UDY5CmNENlFNbDF3dEROb293NjBYTWFPc1QxU0pmZktyVW9GclRDQ25HYVYxaExrRkVhOXdpNlJENDBFRVVCWFBseEUKQlhSN3JiSjlRSitwMmJaZWVmYUpwU1dnbzJJYnZpRDhBc296KzJnUXZ6VHFlYjVPeW1iT1JpaUNQZnFiVCs0KwpwdlRuCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K",
+                  "raw_private_key": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUUzekNDQXNlZ0F3SUJBZ0lCZXpBTkJna3Foa2lHOXcwQkFRc0ZBREFQTVEwd0N3WURWUVFERXdSeWIyOTAKTUNJWUR6QXdNREV3TVRBeE1EQXdNREF3V2hnUE1qSTJNVEV5TXpFd01EQXdNREJhTUE4eERUQUxCZ05WQkFNVApCSEp2YjNRd2dnSWlNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUNEd0F3Z2dJS0FvSUNBUURWYWlzbU5ka09jUVZZCjBrc0tVbUhRYnB3TkluNmtadmZBb05reUpTMm10QTZtMVhTUzMwS3NqNkE2WEZjTnNzaWxQRThkM0U3WCs5bWMKUWNlcitWMERXdkV0M1ZtRUhIOUpOa2lINERSMzNiR3ZGdWwxVG5zNVRHbWJpY09RT1hEQTdXM0h1aTB2dUZUOAp0YTdxVGx1SHB1d3RJWmZhOFpncGtiV0xJNUdqT3NFL0FFRTJaN2c0NUFpWVlhNFlGMU05SEpwemVKbDVBbzdoCjNIRmlyV3g1ZnRwL0RoY1Y5aFBhc1k5Z3ZMbUpUWm56SnV4eHBuK1JPdGZRUVNMWmJrZDM0Q0dWREh2WXhjVWoKUWFYRUM1YUVTVkQ2ekJqdkZkNnFCNElGK2ZZU0JGN0VEM0xyMnkySEtpUkIyc2dkVG83Ry9YOXdUR0R4U0M4YQpXT2NuRmxFVDM4eVVhSXlCbTNLY2ROMytmT2RsU0V3ZGZOQ2VKTXEzRU9IN1JTMmEzZFIyU3JqY0tqV1pTNnUzCmdNQjR3ZlBZSjdzR0ZGQ0pyQmZCWmpZcGVzQnFXUE9ucXdPSzVmcUxMbHVLVDVVYmptblFweTdVQWtLOHcwc3kKcXVnU0lYSXBkbU9jR1F3VS9BcVJGVDUxdDZFYXorcFFnN3NDaTJWV1Z2Vk9WazArc003Y1lqZmVINEVwb2JoQgpITmFTRWtyZUhHWUNVL2g0Q1RhWmd4aUJFWTQyRlRSOTRiSkl1aW9FSjRnZUFWQTBaYzRzSVRCNFZtOU5UZXE3CmUwYm9TbnU0MndiZE5jcUE4SlZnMGhBRDJ3M1RBOUFUM2w2VUREVFhJRStVNm1GaHNDQTBWZWF1TXBDTXhBQnYKVEtva0hQSTlxUTc1bnZSdytRT0UrOGM0OGFTck53SURBUUFCbzBJd1FEQU9CZ05WSFE4QkFmOEVCQU1DQWFZdwpEd1lEVlIwVEFRSC9CQVV3QXdFQi96QWRCZ05WSFE0RUZnUVU3MVpxeGJxNWdweXRoMmdxekVWS1hBMlNKL013CkRRWUpLb1pJaHZjTkFRRUxCUUFEZ2dJQkFFejhVOEJtb2JmMUxsRDNtNlVVKzNVWWF1dkNJNmU4aFR1dFZWS3kKM1JjQjFScUZ6ZDNOckpWbGsxZ0QrUWdhakJhMjF4Mlp2NXlaVGtyM2EwOGoyMllBMVVnV2pLOCtjeUVuVHVDTwp4QkZEcStGUmdRQXl3KzN1OVhoaUxscko4eHJQaFpsT2lVZS9GM2hvc1Zxakd4S3lmWE45MHQ1SEdVdkw0b09LClJobGRMYlVYUWdSY29IVjZqamQ4ZFBJcmk3TkJ0K3FJV3l1eVhuSFdUSlk1a0ljY3BrMCtZY3dZTnpxMjMyd0UKOW81MDlSYlVFK2tQN2ZIMDN6eG5VdVo3bHVFSksxVnZ4ZitIZkhGQzg3cHVHTmxsT0dhdGdTREhORzhkMnkvZgpMNU8zNy9SSVJuZ3hyQnhBZmZzTGs1MUdVUGxaTkw1WWc4Si9OSTZwOTVyYlU2Sms3YUg4dEE0bzYySWpZWElzClhRMUo0OVFxK3N2cmxpZEVha0hZQytURXBzUHRpUUFZTzA5UUJ0azEwZXVJVDVwQ0dNL2cyRkpHZTdSMnFYa2EKZWYvRnRlOVFXRWtJejdmS3lta09OVENwMW1XdGF6NS9hUkVodCtuL3NEOHBWeTdXTDRWY1MvRFpjYktlbkJGVgpKT2crZnRqME5hampCYkNObDI0RldYQ2MzZkVqOC80YzdQeURCU3UxWWRqdWFYMUk1UlJCcUp5U3hja3d5UDY5CmNENlFNbDF3dEROb293NjBYTWFPc1QxU0pmZktyVW9GclRDQ25HYVYxaExrRkVhOXdpNlJENDBFRVVCWFBseEUKQlhSN3JiSjlRSitwMmJaZWVmYUpwU1dnbzJJYnZpRDhBc296KzJnUXZ6VHFlYjVPeW1iT1JpaUNQZnFiVCs0KwpwdlRuCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K"
+                },
+                "parent": {
+                  "certificate": {
+                    "type": "CERTIFICATE_TYPE_X509",
+                    "encoding": "CERTIFICATE_ENCODING_PEM",
+                    "raw_certificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUUzekNDQXNlZ0F3SUJBZ0lCZXpBTkJna3Foa2lHOXcwQkFRc0ZBREFQTVEwd0N3WURWUVFERXdSeWIyOTAKTUNJWUR6QXdNREV3TVRBeE1EQXdNREF3V2hnUE1qSTJNVEV5TXpFd01EQXdNREJhTUE4eERUQUxCZ05WQkFNVApCSEp2YjNRd2dnSWlNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUNEd0F3Z2dJS0FvSUNBUURWYWlzbU5ka09jUVZZCjBrc0tVbUhRYnB3TkluNmtadmZBb05reUpTMm10QTZtMVhTUzMwS3NqNkE2WEZjTnNzaWxQRThkM0U3WCs5bWMKUWNlcitWMERXdkV0M1ZtRUhIOUpOa2lINERSMzNiR3ZGdWwxVG5zNVRHbWJpY09RT1hEQTdXM0h1aTB2dUZUOAp0YTdxVGx1SHB1d3RJWmZhOFpncGtiV0xJNUdqT3NFL0FFRTJaN2c0NUFpWVlhNFlGMU05SEpwemVKbDVBbzdoCjNIRmlyV3g1ZnRwL0RoY1Y5aFBhc1k5Z3ZMbUpUWm56SnV4eHBuK1JPdGZRUVNMWmJrZDM0Q0dWREh2WXhjVWoKUWFYRUM1YUVTVkQ2ekJqdkZkNnFCNElGK2ZZU0JGN0VEM0xyMnkySEtpUkIyc2dkVG83Ry9YOXdUR0R4U0M4YQpXT2NuRmxFVDM4eVVhSXlCbTNLY2ROMytmT2RsU0V3ZGZOQ2VKTXEzRU9IN1JTMmEzZFIyU3JqY0tqV1pTNnUzCmdNQjR3ZlBZSjdzR0ZGQ0pyQmZCWmpZcGVzQnFXUE9ucXdPSzVmcUxMbHVLVDVVYmptblFweTdVQWtLOHcwc3kKcXVnU0lYSXBkbU9jR1F3VS9BcVJGVDUxdDZFYXorcFFnN3NDaTJWV1Z2Vk9WazArc003Y1lqZmVINEVwb2JoQgpITmFTRWtyZUhHWUNVL2g0Q1RhWmd4aUJFWTQyRlRSOTRiSkl1aW9FSjRnZUFWQTBaYzRzSVRCNFZtOU5UZXE3CmUwYm9TbnU0MndiZE5jcUE4SlZnMGhBRDJ3M1RBOUFUM2w2VUREVFhJRStVNm1GaHNDQTBWZWF1TXBDTXhBQnYKVEtva0hQSTlxUTc1bnZSdytRT0UrOGM0OGFTck53SURBUUFCbzBJd1FEQU9CZ05WSFE4QkFmOEVCQU1DQWFZdwpEd1lEVlIwVEFRSC9CQVV3QXdFQi96QWRCZ05WSFE0RUZnUVU3MVpxeGJxNWdweXRoMmdxekVWS1hBMlNKL013CkRRWUpLb1pJaHZjTkFRRUxCUUFEZ2dJQkFFejhVOEJtb2JmMUxsRDNtNlVVKzNVWWF1dkNJNmU4aFR1dFZWS3kKM1JjQjFScUZ6ZDNOckpWbGsxZ0QrUWdhakJhMjF4Mlp2NXlaVGtyM2EwOGoyMllBMVVnV2pLOCtjeUVuVHVDTwp4QkZEcStGUmdRQXl3KzN1OVhoaUxscko4eHJQaFpsT2lVZS9GM2hvc1Zxakd4S3lmWE45MHQ1SEdVdkw0b09LClJobGRMYlVYUWdSY29IVjZqamQ4ZFBJcmk3TkJ0K3FJV3l1eVhuSFdUSlk1a0ljY3BrMCtZY3dZTnpxMjMyd0UKOW81MDlSYlVFK2tQN2ZIMDN6eG5VdVo3bHVFSksxVnZ4ZitIZkhGQzg3cHVHTmxsT0dhdGdTREhORzhkMnkvZgpMNU8zNy9SSVJuZ3hyQnhBZmZzTGs1MUdVUGxaTkw1WWc4Si9OSTZwOTVyYlU2Sms3YUg4dEE0bzYySWpZWElzClhRMUo0OVFxK3N2cmxpZEVha0hZQytURXBzUHRpUUFZTzA5UUJ0azEwZXVJVDVwQ0dNL2cyRkpHZTdSMnFYa2EKZWYvRnRlOVFXRWtJejdmS3lta09OVENwMW1XdGF6NS9hUkVodCtuL3NEOHBWeTdXTDRWY1MvRFpjYktlbkJGVgpKT2crZnRqME5hampCYkNObDI0RldYQ2MzZkVqOC80YzdQeURCU3UxWWRqdWFYMUk1UlJCcUp5U3hja3d5UDY5CmNENlFNbDF3dEROb293NjBYTWFPc1QxU0pmZktyVW9GclRDQ25HYVYxaExrRkVhOXdpNlJENDBFRVVCWFBseEUKQlhSN3JiSjlRSitwMmJaZWVmYUpwU1dnbzJJYnZpRDhBc296KzJnUXZ6VHFlYjVPeW1iT1JpaUNQZnFiVCs0KwpwdlRuCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K"
+                  }
+                }
+              }
+            },
+            {
+              "version": "0.0.1",
+              "created_on": "688485714100000000",
+              "trust_bundle": {
+                "certificate": {
+                  "type": "CERTIFICATE_TYPE_X509",
+                  "encoding": "CERTIFICATE_ENCODING_PEM",
+                  "raw_certificate": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUUzekNDQXNlZ0F3SUJBZ0lCZXpBTkJna3Foa2lHOXcwQkFRc0ZBREFQTVEwd0N3WURWUVFERXdSeWIyOTAKTUNJWUR6QXdNREV3TVRBeE1EQXdNREF3V2hnUE1qSTJNVEV5TXpFd01EQXdNREJhTUE4eERUQUxCZ05WQkFNVApCSEp2YjNRd2dnSWlNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUNEd0F3Z2dJS0FvSUNBUURWYWlzbU5ka09jUVZZCjBrc0tVbUhRYnB3TkluNmtadmZBb05reUpTMm10QTZtMVhTUzMwS3NqNkE2WEZjTnNzaWxQRThkM0U3WCs5bWMKUWNlcitWMERXdkV0M1ZtRUhIOUpOa2lINERSMzNiR3ZGdWwxVG5zNVRHbWJpY09RT1hEQTdXM0h1aTB2dUZUOAp0YTdxVGx1SHB1d3RJWmZhOFpncGtiV0xJNUdqT3NFL0FFRTJaN2c0NUFpWVlhNFlGMU05SEpwemVKbDVBbzdoCjNIRmlyV3g1ZnRwL0RoY1Y5aFBhc1k5Z3ZMbUpUWm56SnV4eHBuK1JPdGZRUVNMWmJrZDM0Q0dWREh2WXhjVWoKUWFYRUM1YUVTVkQ2ekJqdkZkNnFCNElGK2ZZU0JGN0VEM0xyMnkySEtpUkIyc2dkVG83Ry9YOXdUR0R4U0M4YQpXT2NuRmxFVDM4eVVhSXlCbTNLY2ROMytmT2RsU0V3ZGZOQ2VKTXEzRU9IN1JTMmEzZFIyU3JqY0tqV1pTNnUzCmdNQjR3ZlBZSjdzR0ZGQ0pyQmZCWmpZcGVzQnFXUE9ucXdPSzVmcUxMbHVLVDVVYmptblFweTdVQWtLOHcwc3kKcXVnU0lYSXBkbU9jR1F3VS9BcVJGVDUxdDZFYXorcFFnN3NDaTJWV1Z2Vk9WazArc003Y1lqZmVINEVwb2JoQgpITmFTRWtyZUhHWUNVL2g0Q1RhWmd4aUJFWTQyRlRSOTRiSkl1aW9FSjRnZUFWQTBaYzRzSVRCNFZtOU5UZXE3CmUwYm9TbnU0MndiZE5jcUE4SlZnMGhBRDJ3M1RBOUFUM2w2VUREVFhJRStVNm1GaHNDQTBWZWF1TXBDTXhBQnYKVEtva0hQSTlxUTc1bnZSdytRT0UrOGM0OGFTck53SURBUUFCbzBJd1FEQU9CZ05WSFE4QkFmOEVCQU1DQWFZdwpEd1lEVlIwVEFRSC9CQVV3QXdFQi96QWRCZ05WSFE0RUZnUVU3MVpxeGJxNWdweXRoMmdxekVWS1hBMlNKL013CkRRWUpLb1pJaHZjTkFRRUxCUUFEZ2dJQkFFejhVOEJtb2JmMUxsRDNtNlVVKzNVWWF1dkNJNmU4aFR1dFZWS3kKM1JjQjFScUZ6ZDNOckpWbGsxZ0QrUWdhakJhMjF4Mlp2NXlaVGtyM2EwOGoyMllBMVVnV2pLOCtjeUVuVHVDTwp4QkZEcStGUmdRQXl3KzN1OVhoaUxscko4eHJQaFpsT2lVZS9GM2hvc1Zxakd4S3lmWE45MHQ1SEdVdkw0b09LClJobGRMYlVYUWdSY29IVjZqamQ4ZFBJcmk3TkJ0K3FJV3l1eVhuSFdUSlk1a0ljY3BrMCtZY3dZTnpxMjMyd0UKOW81MDlSYlVFK2tQN2ZIMDN6eG5VdVo3bHVFSksxVnZ4ZitIZkhGQzg3cHVHTmxsT0dhdGdTREhORzhkMnkvZgpMNU8zNy9SSVJuZ3hyQnhBZmZzTGs1MUdVUGxaTkw1WWc4Si9OSTZwOTVyYlU2Sms3YUg4dEE0bzYySWpZWElzClhRMUo0OVFxK3N2cmxpZEVha0hZQytURXBzUHRpUUFZTzA5UUJ0azEwZXVJVDVwQ0dNL2cyRkpHZTdSMnFYa2EKZWYvRnRlOVFXRWtJejdmS3lta09OVENwMW1XdGF6NS9hUkVodCtuL3NEOHBWeTdXTDRWY1MvRFpjYktlbkJGVgpKT2crZnRqME5hampCYkNObDI0RldYQ2MzZkVqOC80YzdQeURCU3UxWWRqdWFYMUk1UlJCcUp5U3hja3d5UDY5CmNENlFNbDF3dEROb293NjBYTWFPc1QxU0pmZktyVW9GclRDQ25HYVYxaExrRkVhOXdpNlJENDBFRVVCWFBseEUKQlhSN3JiSjlRSitwMmJaZWVmYUpwU1dnbzJJYnZpRDhBc296KzJnUXZ6VHFlYjVPeW1iT1JpaUNQZnFiVCs0KwpwdlRuCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "credentials": {
+    "credentials": [
+      {
+        "credentials": [
+          {
+            "account": "alice",
+            "authorized_keys": [
+              {
+                "authorized_key": "QUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUQ4eHNQT3N5MCs1MVNxeGp6WUJVTHQ2aFA1YjJvdmtWOHFVMnVWWWdBTHo=",
+                "options": [
+                  {
+                    "id": "STANDARD_OPTION_ENVIRONMENT",
+                    "value": "name1=value1"
+                  }
+                ],
+                "key_type": "KEY_TYPE_ED25519",
+                "description": "alice@arista.com"
+              }
+            ],
+            "version": "1.0",
+            "created_on": "1000000"
+          },
+          {
+            "account": "bob",
+            "authorized_keys": [
+              {
+                "authorized_key": "QUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUlUM1ZMaHp2bDkzVUMvb0QxYmMxNVkyZnBMTmRRNDg0MmphTzBycWFsWjU=",
+                "options": [
+                  {
+                    "id": "STANDARD_OPTION_ENVIRONMENT",
+                    "value": "name2=value2"
+                  }
+                ],
+                "key_type": "KEY_TYPE_ED25519",
+                "description": "bob@arista.com"
+              }
+            ],
+            "version": "2.0",
+            "created_on": "2000000"
+          },
+          {
+            "account": "gnetch",
+            "authorized_keys": [
+              {
+                "authorized_key": "QUFBQUIzTnphQzF5YzJFQUFBQURBUUFCQUFBQ0FRRDd3WUg1ZGJyMWpXR2VXeVFLSkJLRUNIMzg3VDNUVFBHS1dTclRhSkZ0NmRndTBSVU9nUlJoMXJMVnFPYlJIZlFsRk1lckVCMjRidXV3akljRE1ua3VRWHVicHhyS2p2L2xmbkp1NlFXS3NMakJ4U2NESUJhQUxwWk43RGxwZ3E3S2l5NlAzTllNZTVmNWFSUFQzMUR6UUNnWkJ5aUtHVTF5ZDJUdHBKd0FoZzdaeTcvbjFGWVRIYWkwZVBwUk13SW81ckhMSnlOdFdYWHBvVmdlWlE5c2RCNkM2YTQrZUFiN1hINlJMRjVWMTNXTElHSG4wY2owdmF5UHgyKzVRcDUvVllLb0JKaVZpZ3JPZkh5blkzbWtzOUVIS2lXcHN1SlkwRE84OHdZeG0zSVBUNm1IdnZqNzR1WW9tM2IvQmZPdFRLbFZ1dXd1YU8vUTRaRkQ0WFVWVWNiOWpFbUZmM3EvVy95V2xnZDBETjJVQzNVVmZ5UmhRZlQ1em9ndnpOeE5WRllhZVlYSTVaY2x2R2FIcWZRTHM2NEtGc20yOEdzYW81bUdMSUFZYzNIY2pJUTBRM081c1BvMzc4ekRLSzBYaGlGRS9ES3cyRjRvM3ozd1g5Mnl0cG01dkIrdFZPL1U5QlBvZXRlQVZwVmQ3SnR1UjdEaXpXcnllK3VWZkxMYW5NR25zRnR6dUNvcVlVNHJxNXNaa0pWblVKYllhRm1OcThxVmY0YUxPcEVoWEhjemFLODFmUUpOSkdyeGlidXRXSUJYVWxpbHNvaEFTbzh3MDRXaG1MWnlsU2t3U0NRSWVVVXZGWkFGQUVRQTNnZ2JTYzk3RmNXek5vQmFFeE43RTdVM1hpakZlQm1ELzBlcGNDMDI4VlJzT2FaU1hqc1FOenNTcjcwTUN3PT0=",
+                "key_type": "KEY_TYPE_RSA_4096"
+              }
+            ],
+            "version": "20250212-191333.471938",
+            "created_on": "1739387613"
+          }
+        ]
+      }
+    ],
+    "users": [
+      {
+        "policies": [
+          {
+            "account": "alice",
+            "authorized_principals": {
+              "authorized_principals": [
+                {
+                  "authorized_user": "root",
+                  "options": [
+                    {
+                      "id": "STANDARD_OPTION_COMMAND",
+                      "value": "ls -l"
+                    }
+                  ]
+                }
+              ]
+            },
+            "version": "1.1",
+            "created_on": "1000001"
+          },
+          {
+            "account": "bob",
+            "authorized_principals": {
+              "authorized_principals": [
+                {
+                  "authorized_user": "root",
+                  "options": [
+                    {
+                      "id": "STANDARD_OPTION_COMMAND",
+                      "value": "ls -l"
+                    }
+                  ]
+                }
+              ]
+            },
+            "version": "2.1",
+            "created_on": "2000001"
+          }
+        ]
+      }
+    ],
+    "passwords": [
+      {
+        "accounts": [
+          {
+            "account": "alice",
+            "password": {
+              "plaintext": "pass1"
+            },
+            "version": "1.2",
+            "created_on": "1000002"
+          },
+          {
+            "account": "bob",
+            "password": {
+              "plaintext": "pass2"
+            },
+            "version": "2.2",
+            "created_on": "2000002"
+          }
+        ]
+      }
+    ]
+  }
+}

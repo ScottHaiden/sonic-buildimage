@@ -1,0 +1,14 @@
+{
+  "GNMI": {
+    "certs": {
+      "ca_crt": "/test/certs/ca.pem",
+      "server_crt": "/test/certs/server.crt",
+      "server_key": "/test/certs/server.key",
+      "su": "-"
+    },
+    "gnmi": {
+      "authz_policy": "/test/policies/authz.json",
+      "pathz_policy": "/test/policies/pathz.pb.txt"
+    }
+  }
+}

@@ -28,7 +28,7 @@ func testConfig(t *testing.T) *writer.Config {
 	t.Helper()
 	return &writer.Config{
 		OutputRoot:    t.TempDir(),
-		ArtifactPaths: writer.DefaultArtifactPaths,
+		ArtifactPaths: writer.LoadTestArtifactPaths(t),
 	}
 }
 

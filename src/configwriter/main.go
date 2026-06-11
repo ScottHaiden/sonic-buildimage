@@ -19,14 +19,39 @@ import (
 func main() {
 	inputFile := flag.String("input", "",
 		"path to input JSON boot config file")
+	configDB := flag.String("config-db",
+		"/etc/sonic/config_db.json",
+		"path to SONiC config_db.json")
 	outputRoot := flag.String("output-root", ".",
 		"root prefix for all output paths, mainly for testing")
 	flag.Parse()
 
 	if *inputFile == "" {
 		fmt.Fprintf(os.Stderr,
-			"usage: configwriter -input <file> [-output-root <dir>]\n")
+			"usage: configwriter -input <file> [-config-db <file>] [-output-root <dir>]\n")
 		os.Exit(1)
+	}
+
+	artifactPaths := writer.DefaultArtifactPaths
+	dbData, err := os.ReadFile(*configDB)
+	if os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr,
+			"warning: %s not found, using default paths\n",
+			*configDB)
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr,
+			"error reading config-db: %v\n", err)
+		os.Exit(1)
+	} else {
+		var db map[string]json.RawMessage
+		if err := json.Unmarshal(dbData, &db); err != nil {
+			fmt.Fprintf(os.Stderr,
+				"error parsing config-db: %v\n", err)
+			os.Exit(1)
+		}
+		if gnmiRaw, ok := db["GNMI"]; ok {
+			artifactPaths = writer.ParseArtifactPaths(gnmiRaw)
+		}
 	}
 
 	// Input JSON has top-level sections keyed by name, e.g.:
@@ -44,7 +69,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	cfg := &writer.Config{OutputRoot: *outputRoot}
+	cfg := &writer.Config{
+		OutputRoot:    *outputRoot,
+		ArtifactPaths: artifactPaths,
+	}
 
 	for name, raw := range sections {
 		w := writer.GetWriter(name)

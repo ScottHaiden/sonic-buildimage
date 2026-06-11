@@ -16,7 +16,7 @@ func testConfig(t *testing.T) *writer.Config {
 	t.Helper()
 	return &writer.Config{
 		OutputRoot:    t.TempDir(),
-		ArtifactPaths: writer.DefaultArtifactPaths,
+		ArtifactPaths: writer.LoadTestArtifactPaths(t),
 	}
 }
 
@@ -85,7 +85,7 @@ func TestWriter_WritesToCorrectPath(t *testing.T) {
 	}
 
 	expected := filepath.Join(
-		cfg.OutputRoot, "keys", "pathz_policy.pb.txt")
+		cfg.OutputRoot, "test", "policies", "pathz.pb.txt")
 	if _, err := os.Stat(expected); err != nil {
 		t.Errorf("file not at expected path %s: %v", expected, err)
 	}
