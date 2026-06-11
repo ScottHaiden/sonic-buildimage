@@ -19,7 +19,7 @@ func TestGetWriter_Unregistered(t *testing.T) {
 
 func TestJSONWriter(t *testing.T) {
 	dir := t.TempDir()
-	cfg := &Config{OutputRoot: dir}
+	cfg := &Config{OutputRoot: dir, ArtifactPaths: DefaultArtifactPaths}
 
 	raw := json.RawMessage(`{"key":"value","num":42}`)
 	w := &JSONWriter{}
@@ -41,7 +41,7 @@ func TestJSONWriter(t *testing.T) {
 
 func TestJSONWriter_InvalidJSON(t *testing.T) {
 	dir := t.TempDir()
-	cfg := &Config{OutputRoot: dir}
+	cfg := &Config{OutputRoot: dir, ArtifactPaths: DefaultArtifactPaths}
 
 	raw := json.RawMessage(`not valid json`)
 	w := &JSONWriter{}

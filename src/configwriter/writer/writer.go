@@ -10,7 +10,24 @@ import (
 )
 
 type Config struct {
-	OutputRoot string
+	OutputRoot    string
+	ArtifactPaths ArtifactPaths
+}
+
+type ArtifactPaths struct {
+	CACert      string
+	ServerCert  string
+	ServerKey   string
+	AuthzPolicy string
+	PathzPolicy string
+}
+
+var DefaultArtifactPaths = ArtifactPaths{
+	CACert:      "/keys/ca_cert.crt",
+	ServerCert:  "/keys/server_cert.crt",
+	ServerKey:   "/keys/server_key.key",
+	AuthzPolicy: "/keys/authorization_policy.json",
+	PathzPolicy: "/keys/pathz_policy.pb.txt",
 }
 
 type SectionWriter interface {

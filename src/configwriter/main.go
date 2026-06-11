@@ -10,6 +10,7 @@ import (
 	"os"
 
 	_ "configwriter/bootconfig"
+	_ "configwriter/certz"
 	"configwriter/writer"
 )
 
