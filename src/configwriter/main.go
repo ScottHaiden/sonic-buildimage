@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"os"
 
+	_ "configwriter/authz"
 	_ "configwriter/bootconfig"
 	_ "configwriter/certz"
+	_ "configwriter/pathz"
 	"configwriter/writer"
 )
 
