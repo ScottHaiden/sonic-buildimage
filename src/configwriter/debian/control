@@ -1,0 +1,9 @@
+Source: configwriter
+Maintainer: Michael Chu <chuchutrain@arista.com>
+Standards-Version: 1.0.0
+Section: custom
+
+Package: configwriter
+Priority: optional
+Architecture: any
+Description: Config writer for SONiC
