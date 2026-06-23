@@ -258,10 +258,18 @@ main() {
         fi
         # Remove extra SONiC images if any
         for f in "$demo_mnt"/image-* ; do
-            if [ -d "$f" ] && [ "$f" != "$demo_mnt/image-$running_sonic_revision" ] && [ "$f" != "$demo_mnt/$image_dir" ]; then
-                log_info "Removing old SONiC installation $f"
-                rm -rf "$f"
-            fi
+            # If it's not a directory (or a symlink to a directory), skip it.
+            [ -d "$f" ] || continue
+
+            # If it's the current running revision (or a symlink to it), skip.
+            [ "$f" -ef "${demo_mnt}/image-${running_sonic_revision}" ] && continue
+
+            # If it's the dir we're planning to create and not a symlink, skip it.
+            [ "$f" -ef "${demo_mnt}/${image_dir}" ] && [ ! -L "$f" ] && continue
+
+            # Otherwise, remove it.
+            log_info "Removing old SONiC installation $f"
+            rm -rf "$f"
         done
     else
         demo_mnt="build_raw_image_mnt"
