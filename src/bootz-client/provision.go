@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"time"
 
 	ownershipvoucher "github.com/openconfig/bootz/common/ownership_voucher"
 	"github.com/openconfig/bootz/common/signature"
@@ -19,6 +20,40 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
+
+// verifyVoucherTimestamps ensures the OV timestamps are valid
+func verifyVoucherTimestamps(createdStr, expiresStr string) error {
+	now := time.Now()
+
+	// Validate Created-On
+	created, err := time.Parse(time.RFC3339, createdStr)
+	if err != nil {
+		return fmt.Errorf("invalid created-on format (%s): %w", createdStr, err)
+	}
+	if now.Before(created) {
+		return fmt.Errorf("voucher is not yet valid (created: %s, now: %s)",
+			created.Format(time.RFC3339), now.Format(time.RFC3339))
+	}
+
+	// Validate Expires-On
+	var expiresLog any = "none" // default for log if empty
+	if expiresStr != "" {
+		expires, err := time.Parse(time.RFC3339, expiresStr)
+		if err != nil {
+			return fmt.Errorf("invalid expires-on format (%s): %w", expiresStr, err)
+		}
+		if now.After(expires) {
+			return fmt.Errorf("voucher expired on %s", expires.Format(time.RFC3339))
+		}
+		expiresLog = expiresStr
+	}
+
+	slog.Info("voucher timestamps validated",
+		"created", createdStr,
+		"expires", expiresLog)
+
+	return nil
+}
 
 // verifyVoucher ensures the OV is valid and returns the Pinned Domain Cert (PDC).
 func (bc *BootzContext) verifyVoucher(ovRaw []byte,
@@ -43,6 +78,13 @@ func (bc *BootzContext) verifyVoucher(ovRaw []byte,
 			ovSerial, cardSerialNo, chassisSerialNo)
 	}
 	slog.Info("ownership voucher serial number validated", "matched_serial", ovSerial)
+
+	// Optional Timestamp Verification
+	if bc.config.VoucherValidity {
+		if err := verifyVoucherTimestamps(parsedOV.OV.CreatedOn, parsedOV.OV.ExpiresOn); err != nil {
+			return nil, fmt.Errorf("voucher timing validation failed: %w", err)
+		}
+	}
 
 	// Parse Voucher's PDC (Pinned Domain Cert)
 	pdc, err := x509.ParseCertificate(parsedOV.OV.PinnedDomainCert)

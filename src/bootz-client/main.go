@@ -70,6 +70,7 @@ type Config struct {
 	SendFinalReport     bool
 	BootstrapJsonFile   string
 	SilenceZTP          bool
+	VoucherValidity     bool
 }
 
 // BootzContext encapsulates the active state of a Bootstrapping session.
@@ -232,6 +233,11 @@ var (
 		false,
 		"Silence competing ZTP services before starting.",
 	)
+	voucherValidity = flag.BoolP(
+		"voucher-validity", "y",
+		true,
+		"Validate RFC 8366 'created-on' and 'expires-on' timestamps in the ownership voucher.",
+	)
 )
 
 func printVersion() {
@@ -296,7 +302,8 @@ func setupFlagsConfig() {
 			"timeout",
 			"verbose",
 			"bootstrap-json-file",
-			"version")
+			"version",
+			"voucher-validity")
 
 		fmt.Fprintln(os.Stderr, "\nHTTP & IMAGE DOWNLOAD AND INSTALL SETTINGS:")
 		printCustomFlag(os.Stderr,
@@ -445,6 +452,7 @@ func main() {
 		SendFinalReport:     *sendFinalReport,
 		BootstrapJsonFile:   *bootstrapJsonFile,
 		SilenceZTP:          *silenceZTP,
+		VoucherValidity:     *voucherValidity,
 	}
 	LogStartupConfig(cfg)
 

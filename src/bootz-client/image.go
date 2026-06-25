@@ -275,14 +275,25 @@ func (bc *BootzContext) ProcessIntendedImage(
 	}
 
 	if err := validateImageHash(imageFile, hash, hashAlgo); err != nil {
+		// image hash verification failed, leave downloaded image file for analysis
 		return fmt.Errorf("integrity validation failed for %s: %w", imageFile, err)
 	}
 
 	if err := bc.installImage(ctx, cfg, imageFile); err != nil {
+		// image installation failed, leave downloaded image file for analysis
 		return fmt.Errorf("Image installation failed: %w", err)
 	}
 
-	slog.Info("image installation successful", "version", version, "uri", url)
+	// Installation succeeded: Cleanup and Log results
+	if err := os.Remove(imageFile); err != nil {
+		slog.Warn("installation successful but failed to remove image file",
+			"imageFile", imageFile, "err", err)
+	} else {
+		slog.Info("image installation successful and image file removed",
+			"version", version,
+			"uri", url,
+			"imageFile", imageFile)
+	}
 	bc.ReportInfoStatus("Image installation successful, version %s, url %s", version, url)
 	return nil
 }
