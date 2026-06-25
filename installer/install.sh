@@ -406,7 +406,7 @@ main() {
             bootloader_menu_config_grub
             ;;
         systemd-boot)
-            bootloader_config_sdboot
+            [ "${install_env}" != build ] && bootloader_config_sdboot
             ;;
         uboot)
             bootloader_menu_config
