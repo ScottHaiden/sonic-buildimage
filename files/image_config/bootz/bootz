@@ -16,55 +16,49 @@ usage() {
 }
 
 check_config() {
-    [[ -f "$BOOTZ_CONFIG" ]]
+    local cfg="${1:-$BOOTZ_CONFIG}"
+    [[ -f "$cfg" ]]
 }
 
-# Emit one "--bootz-addr <url>" line for the configured bootz server URL.
+# Emit "--bootz-addr" and "<url>" on separate lines for the configured bootz server URL.
 # Accepts an optional config file path, defaulting to BOOTZ_CONFIG.
 bootz_addr_args() {
-    local cfg="${1:-$BOOTZ_CONFIG}"
-    jq -r '.BOOTZ_SERVER_METADATA.server_info.server_urls // [] | .[]' "$cfg" | while read -r url; do
-        echo "--bootz-addr" "$url"
-    done
+    local -n _bootz_args_arr=$1
+    local cfg="${2:-$BOOTZ_CONFIG}"
+    while read -r url; do
+        _bootz_args_arr+=("--bootz-addr" "$url")
+    done < <(jq -r '.BOOTZ_SERVER_METADATA.server_info.server_urls // [] | .[]' "$cfg")
 }
 
-# Emit one "--ntp-addr <ip>" line per NTP server key in NTP_SERVER.
+# Emit "--ntp-addr" and "<ip>" on separate lines per NTP server key in NTP_SERVER.
 # Accepts an optional config file path, defaulting to BOOTZ_CONFIG.
 ntp_addr_args() {
-    local cfg="${1:-$BOOTZ_CONFIG}"
-    jq -r '.NTP_SERVER // {} | keys[]' "$cfg" | while read -r srv; do
-        echo "--ntp-addr" "$srv"
-    done
+    local -n _ntp_args_arr=$1
+    local cfg="${2:-$BOOTZ_CONFIG}"
+    while read -r srv; do
+        _ntp_args_arr+=("--ntp-addr" "$srv")
+    done < <(jq -r '.NTP_SERVER // {} | keys[]' "$cfg")
 }
 
 # Move the downloaded config to /host/old_config so that a subsequent SONiC boot can use it
-run_cfggen() {
-    if [[ ! -f /tmp/sonic-config.json ]]; then
-        log "no sonic-config.json found, cannot run cfggen" >&2
-        return 1
+# for config reload. We need to save the file in /host/ as everything else is ephemeral
+save_config() {
+    mkdir -p /host/old_config
+    if [[ -f /tmp/sonic-config.json ]]; then
+        cp /tmp/sonic-config.json /host/old_config/
     fi
-
-    local sku sku_args=()
-    sku=$(arista syseeprom | awk '/^SKU:/ {print $2}')
-    if [[ -z "$sku" ]]; then
-        log "could not read SKU from arista syseeprom, running cfggen without -k"
-    else
-        sku_args=(-k "$sku")
-    fi
-
-    log "running sonic-cfggen on /tmp/sonic-config.json${sku:+ with SKU $sku}"
-    sonic-cfggen -j /tmp/sonic-config.json "${sku_args[@]}" --print-data > /host/old_config/config_db.json
-    local exit_code=$?
-    if [[ $exit_code -ne 0 ]]; then
-        log "sonic-cfggen failed with exit code $exit_code" >&2
-    else
-        log "config saved to /host/old_config/config_db.json"
-    fi
-    return $exit_code
 }
 
-# This is invoked by systemd during boot. In SONIE, we'll return early because bootz config
-# would be absent. In SONiC, we'll start the bootz-client in the 'report' mode
+# Check if bootz client exited with success (0)
+# Return bootz-client exit code otherwise
+check_status() {
+    local status=$1
+    if [ "$status" -ne 0 ]; then
+        log "bootz client failed with exit code $status"
+        exit "$status"
+    fi
+}
+
 cmd_boot() {
     if ! check_config; then
         log "$BOOTZ_CONFIG not present, skipping boot"
@@ -76,57 +70,59 @@ cmd_boot() {
     fi
 
     local -a bootz_args ntp_args
-    mapfile -t bootz_args < <(bootz_addr_args)
-    mapfile -t ntp_args < <(ntp_addr_args)
+    bootz_addr_args bootz_args
+    ntp_addr_args ntp_args
 
     log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report
     local exit_code=$?
-    log "bootz-client --mode report finished with exit code $exit_code"
-    return $exit_code
+    check_status "$exit_code"
+    log "bootz report command succeeded"
 }
 
-# This can be invoked to run the bootz-client in the 'provision' mode which will download the bootz
-# artifacts and send progress reports. The downloaded config will be saved to /tmp/sonic-config.json
-# by the bootz-client and we'll copy it to /host/old_config for a subsequent SONiC boot
 cmd_provision() {
-    if [[ ! -f "$BOOTZ_CONFIG_TMP" ]]; then
-        log "$BOOTZ_CONFIG_TMP not present, cannot provision" >&2
+    if ! check_config "$BOOTZ_CONFIG_TMP"; then
         exit 1
     fi
 
     local -a bootz_args ntp_args
-    mapfile -t bootz_args < <(bootz_addr_args "$BOOTZ_CONFIG_TMP")
-    mapfile -t ntp_args < <(ntp_addr_args "$BOOTZ_CONFIG_TMP")
+    bootz_addr_args bootz_args "$BOOTZ_CONFIG_TMP"
+    ntp_addr_args ntp_args "$BOOTZ_CONFIG_TMP"
 
     log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --config-db /tmp/sonic-config.json --mode provision"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --config-db /tmp/sonic-config.json --mode provision
     local exit_code=$?
-    log "bootz-client --mode provision finished with exit code $exit_code"
-    [[ $exit_code -ne 0 ]] && return $exit_code
-
-    run_cfggen
+    check_status "$exit_code"
+    log "bootz provision command succeeded"
+    save_config
 }
 
 cmd_shut() {
     if ! check_config; then
-        log "$BOOTZ_CONFIG not present, skipping shut"
         exit 0
     fi
 
     local -a bootz_args ntp_args
-    mapfile -t bootz_args < <(bootz_addr_args)
-    mapfile -t ntp_args < <(ntp_addr_args)
+    bootz_addr_args bootz_args
+    ntp_addr_args ntp_args
     log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report --report-message \"Shutting down\" --report-status info"
     "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "Shutting down" --report-status info
     local exit_code=$?
-    log "bootz-client --mode report (shut) finished with exit code $exit_code"
-    return $exit_code
+    check_status "$exit_code"
+    log "bootz report shut command succeeded"
 }
 
 case "$1" in
-    boot) cmd_boot ;;
-    provision) cmd_provision ;;
-    shut) cmd_shut ;;
-    *) usage ;;
+    boot)
+        cmd_boot
+        ;;
+    provision)
+        cmd_provision
+        ;;
+    shut)
+        cmd_shut
+        ;;
+    *)
+        usage
+        ;;
 esac
