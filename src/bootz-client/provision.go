@@ -199,13 +199,13 @@ func (bc *BootzContext) processBootstrapConfig(
 		slog.Warn("intended image not provided. skipping SWI install.")
 	} else {
 		if cfg.Verbose {
-			LogBanner("Processing Intended image")
+			LogBanner("Processing Intended Image")
 		}
 		if err := bc.ProcessIntendedImage(ctx, cfg, intendedImage); err != nil {
 			return fmt.Errorf("failed to process intended image: %w", err)
 		}
 		if cfg.Verbose {
-			LogBanner("Intended image complete")
+			LogBanner("Intended Image Complete")
 		}
 	}
 
@@ -290,7 +290,7 @@ func (bc *BootzContext) handleResponse(ctx context.Context,
 	cfg *Config,
 	resp *bpb.GetBootstrapDataResponse,
 	cardSerialNo, chassisSerialNo, nonce string) error {
-	LogBanner("Processing bootstrap artifacts")
+	LogBanner("Processing Bootstrap Artifacts")
 	bc.ReportInfoStatus("Processing bootstrap artifacts")
 
 	// Security Validation

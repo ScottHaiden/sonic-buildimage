@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -206,4 +207,13 @@ func Reboot(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// JoinIfNotEmpty returns an empty string if the file is empty,
+// otherwise it returns the joined path.
+func JoinIfNotEmpty(dir, file string) string {
+	if file == "" {
+		return ""
+	}
+	return filepath.Join(dir, file)
 }

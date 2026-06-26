@@ -31,6 +31,7 @@ const (
 // Use intermediate prototext format for flexibility and logging reasons
 func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
 	var data struct {
+		Manufacturer string `json:"manufacturer"`
 		Part         string `json:"part_number"`
 		Serial       string `json:"chassis_serial_number"`
 		ControlCards []struct {
@@ -59,18 +60,24 @@ func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
 		data.Part = "<unknown>"
 	}
 
+	// default Manufacturer if unset
+	if data.Manufacturer == "" {
+		data.Manufacturer = "Arista Networks"
+	}
+
 	// Ensure have a serial number at least
 	if data.Serial == "" {
 		return "", fmt.Errorf("discovery json is missing mandatory chassis serial number")
 	}
 
 	slog.Info("parsed sonic discovery data",
+		"manufacturer", data.Manufacturer,
 		"part", data.Part,
 		"serial", data.Serial,
 		"cards_found", len(data.ControlCards))
 
 	var sb strings.Builder
-	sb.WriteString("manufacturer: 'Arista Networks'\n")
+	fmt.Fprintf(&sb, "manufacturer: %q\n", data.Manufacturer)
 	fmt.Fprintf(&sb, "part_number: %q\n", data.Part)
 	fmt.Fprintf(&sb, "serial_number: %q\n", data.Serial)
 

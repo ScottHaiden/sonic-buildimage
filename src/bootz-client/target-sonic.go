@@ -8,7 +8,6 @@ import (
 	"context"
 	"log/slog"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -16,11 +15,11 @@ const (
 	PlatformName = "SONiC"
 
 	// Sonic cert definitions
-	SonicIDevIDLeafCertIndex  = 0x01C90001            // IDevID Leaf cert NV Index
-	SonicIDevIDInterCertIndex = 0x01C90100            // IDevID intermediate cert NV index
-	SonicCertPath             = "/etc/certs"          // IDevid cert file directory
-	SonicIDevIDLeafCertFile   = "idevid-nistp384.crt" // IDevID Leaf cert file
-	SonicIDevIDInterCertFile  = "idevid-chain.crt"    // IDevID intermediate cert file
+	SonicIDevIDLeafCertIndex  = 0x01C90001         // IDevID Leaf cert NV Index
+	SonicIDevIDInterCertIndex = 0x01C90100         // IDevID intermediate cert NV index
+	SonicCertPath             = "/etc/certs"       // IDevid cert file directory
+	SonicIDevIDLeafCertFile   = "idevid-chain.crt" // IDevID Leaf cert file
+	SonicIDevIDInterCertFile  = ""                 // IDevID intermediate cert file
 
 	// Manuf root cert for verifying ownership-voucher signatures
 	SonicManufCertFile = "/etc/certs/ARISTA_ROOT_CA.crt"
@@ -36,8 +35,8 @@ func GetIDevIDTargetInfo() IDevIDTarget {
 	return IDevIDTarget{
 		LeafIndex:  SonicIDevIDLeafCertIndex,
 		InterIndex: SonicIDevIDInterCertIndex,
-		LeafFile:   filepath.Join(SonicCertPath, SonicIDevIDLeafCertFile),
-		InterFile:  filepath.Join(SonicCertPath, SonicIDevIDInterCertFile),
+		LeafFile:   JoinIfNotEmpty(SonicCertPath, SonicIDevIDLeafCertFile),
+		InterFile:  JoinIfNotEmpty(SonicCertPath, SonicIDevIDInterCertFile),
 		Name:       "SONiC",
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"log/slog"
 
@@ -14,24 +15,25 @@ import (
 	"google.golang.org/grpc"
 )
 
-// sendReportStatus sends a status report to the Bootz server over the established stream
-// and waits for a server acknowledgment.
-// It returns an error if the send fails or if the server fails to acknowledge (ACK) the report.
-func sendReportStatus(
-	stream bpb.Bootstrap_BootstrapStreamClient,
+const (
+	// Status levels for report messages
+	StatusInfo     = "info"
+	StatusError    = "error"
+	StatusComplete = "complete"
+
+	// Delimiter for status/message pairs
+	StatusDelimiter = ":"
+)
+
+// buildReportStatusRequest constructs a Bootz-compliant ReportStatusRequest
+// from the current chassis and card states.
+func buildReportStatusRequest(
 	chassis *bpb.ChassisDescriptor,
 	status bpb.ReportStatusRequest_BootstrapStatus,
 	msg string,
-	cardStatus bpb.ControlCardState_ControlCardStatus,
-) error {
+	cardStatus bpb.ControlCardState_ControlCardStatus) *bpb.ReportStatusRequest {
 
-	// Build the status request
-	statusReq := &bpb.ReportStatusRequest{
-		Status:        status,
-		StatusMessage: msg,
-	}
-
-	// Map chassis control cards to their current states
+	// Map control cards to the current states
 	states := make([]*bpb.ControlCardState, 0, len(chassis.GetControlCards()))
 	for _, card := range chassis.GetControlCards() {
 		states = append(states, &bpb.ControlCardState{
@@ -39,37 +41,48 @@ func sendReportStatus(
 			SerialNumber: card.GetSerialNumber(),
 		})
 	}
-	statusReq.States = states
 
-	// Prepare the card attributes
-	cardAttrs := make([]any, 0, len(states)+1)
-	cardAttrs = append(cardAttrs, "count", len(states)) // Ensures the group isn't empty
+	return &bpb.ReportStatusRequest{
+		Status:        status,
+		StatusMessage: msg,
+		States:        states,
+	}
+}
 
-	for _, s := range states {
+// sendReportStatus sends a status report to the Bootz server over the established stream
+// and waits for a server acknowledgment.
+// It returns an error if the send fails or if the server fails to acknowledge (ACK) the report.
+func sendReportStatus(
+	stream bpb.Bootstrap_BootstrapStreamClient,
+	statusReq *bpb.ReportStatusRequest) error {
+
+	// Prepare logging attributes from the request
+	cardAttrs := make([]any, 0, len(statusReq.States)+1)
+	cardAttrs = append(cardAttrs, "count", len(statusReq.States))
+	for _, s := range statusReq.States {
 		cardAttrs = append(cardAttrs, slog.Group("card",
 			"serial", s.GetSerialNumber(),
 			"status", s.GetStatus().String(),
 		))
 	}
 
-	// keep local record for correlation purposes
 	slog.Info("sending status report to server",
-		"status", status.String(),
-		"message", msg,
+		"status", statusReq.Status.String(),
+		"message", statusReq.StatusMessage,
 		slog.Group("cards", cardAttrs...),
 	)
 
-	// Send the report via the bidirectional stream
+	// Send via the bidirectional stream
 	err := stream.Send(&bpb.BootstrapStreamRequest{
 		Type: &bpb.BootstrapStreamRequest_ReportStatusRequest{
 			ReportStatusRequest: statusReq,
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("failed to send status report (status=%v, msg=%s): %w", status, msg, err)
+		return fmt.Errorf("stream send failed: %w", err)
 	}
 
-	// Wait for server ACK (synchronous check)
+	// Wait for server ACK
 	resp, err := stream.Recv()
 	if err != nil {
 		return fmt.Errorf("failed to receive status report ACK: %w", err)
@@ -78,9 +91,8 @@ func sendReportStatus(
 		return fmt.Errorf("server sent unexpected response type; expected ReportStatusResponse")
 	}
 
-	// log the card details handling case if none are present
 	slog.Info("status report acknowledged",
-		"message", msg,
+		"message", statusReq.StatusMessage,
 		slog.Group("cards", cardAttrs...),
 	)
 
@@ -93,32 +105,32 @@ func sendReportStatus(
 // It uses BOOTSTRAP_STATUS_UNSPECIFIED and CONTROL_CARD_STATUS_UNINITIALIZED
 // as defaults, making it suitable for progress updates that do not
 // signify a final success or failure state.
-func (ctx *BootzContext) ReportInfoStatus(format string, args ...any) error {
+func (bc *BootzContext) ReportInfoStatus(format string, args ...any) error {
 	msg := format
 	if len(args) > 0 {
 		msg = fmt.Sprintf(format, args...)
 	}
-	return sendReportStatus(
-		ctx.stream,
-		ctx.chassis,
+	req := buildReportStatusRequest(
+		bc.chassis,
 		bpb.ReportStatusRequest_BOOTSTRAP_STATUS_UNSPECIFIED,
 		msg,
 		bpb.ControlCardState_CONTROL_CARD_STATUS_NOT_INITIALIZED,
 	)
+	return sendReportStatus(bc.stream, req)
 }
 
 // ReportFailureStatus is a helper function that sends a failure status
 // message to the Bootz server.
 //
 // It uses BOOTSTRAP_STATUS_UNSPECIFIED and CONTROL_CARD_STATUS_UNINITIALIZED
-func (ctx *BootzContext) ReportFailureStatus(msg string) error {
-	return sendReportStatus(
-		ctx.stream,
-		ctx.chassis,
+func (bc *BootzContext) ReportFailureStatus(msg string) error {
+	req := buildReportStatusRequest(
+		bc.chassis,
 		bpb.ReportStatusRequest_BOOTSTRAP_STATUS_FAILURE,
 		msg,
 		bpb.ControlCardState_CONTROL_CARD_STATUS_NOT_INITIALIZED,
 	)
+	return sendReportStatus(bc.stream, req)
 }
 
 // ReportFinalStatus sends a final status report to the Bootz server indicating successful
@@ -127,13 +139,13 @@ func (ctx *BootzContext) ReportFailureStatus(msg string) error {
 // the intended-image has been installed, and the configuration has been successfully applied.
 // This serves as confirmation that Bootz has completed it's provisioning tasks on the device.
 func (bc *BootzContext) ReportFinalStatus() error {
-	return sendReportStatus(
-		bc.stream,
+	req := buildReportStatusRequest(
 		bc.chassis,
 		bpb.ReportStatusRequest_BOOTSTRAP_STATUS_SUCCESS,
 		"Provisioning complete; device initialized",
 		bpb.ControlCardState_CONTROL_CARD_STATUS_INITIALIZED,
 	)
+	return sendReportStatus(bc.stream, req)
 }
 
 // sendReportStream handles the streaming reporting workflow
@@ -166,76 +178,96 @@ func sendReportStream(
 	return AuthenticateStream(ctx, cfg, c, idevidPriv, reportReq)
 }
 
-// buildReportStatusRequest constructs the ReportStatusRequest message.
-// It includes the status enum, a human-readable message, and the current
-// state of the control card(s).
-// Note: The Identity field is populated later during the gRPC handshake
-// in sendReportStream.
-func buildReportStatusRequest(
-	status bpb.ReportStatusRequest_BootstrapStatus,
-	message string,
-	card *bpb.ControlCardState) *bpb.ReportStatusRequest {
-
-	req := &bpb.ReportStatusRequest{
-		Status:        status,
-		StatusMessage: message,
-		// Protos use a slice for "repeated" fields.
-		States: []*bpb.ControlCardState{card},
+// resolveStatus maps a string level to the required Protobuf enums for both
+// the Bootstrap report and the Control Card state.
+func resolveStatus(level string) (bpb.ReportStatusRequest_BootstrapStatus, bpb.ControlCardState_ControlCardStatus) {
+	switch level {
+	case StatusComplete:
+		return bpb.ReportStatusRequest_BOOTSTRAP_STATUS_SUCCESS, bpb.ControlCardState_CONTROL_CARD_STATUS_INITIALIZED
+	case StatusError:
+		return bpb.ReportStatusRequest_BOOTSTRAP_STATUS_FAILURE, bpb.ControlCardState_CONTROL_CARD_STATUS_NOT_INITIALIZED
+	case StatusInfo:
+		fallthrough
+	default:
+		return bpb.ReportStatusRequest_BOOTSTRAP_STATUS_UNSPECIFIED, bpb.ControlCardState_CONTROL_CARD_STATUS_UNSPECIFIED
 	}
-
-	slog.Info("built report status request",
-		"status", req.Status.String(),
-		"message", req.StatusMessage,
-		"card_sn", card.GetSerialNumber(),
-	)
-
-	return req
 }
 
-// runReporting handles the simplified flow for sending a single status report.
-// It resolves the IDevID, authenticates with the server, and sends the report.
+// parseReportMessage takes a raw string (e.g., "error: image hash comparison failure" or "just a message")
+// and returns the status, the clean message, and the card status.
+func parseReportMessage(rawMsg string) (
+	bpb.ReportStatusRequest_BootstrapStatus,
+	string,
+	bpb.ControlCardState_ControlCardStatus) {
+	defaultLevel := StatusInfo
+	level, message, found := strings.Cut(rawMsg, StatusDelimiter)
+
+	// If no colon is found, or the level provided isn't one of our allowed keywords,
+	// treat the whole raw string as the message and use the default level.
+	if !found || (level != StatusInfo && level != StatusError && level != StatusComplete) {
+		bStatus, cStatus := resolveStatus(defaultLevel)
+		return bStatus, rawMsg, cStatus
+	}
+
+	bStatus, cStatus := resolveStatus(level)
+	return bStatus, message, cStatus
+}
+
+// runReporting handles the simplified flow for sending status reports.
+// It resolves the IDevID, authenticates with the server, and sends the reports.
 func runReporting(ctx context.Context,
 	cfg *Config,
 	conn *grpc.ClientConn,
+	chassis *bpb.ChassisDescriptor,
 	controlCard *bpb.ControlCardState) error {
 
 	client := bpb.NewBootstrapClient(conn)
 
-	// Determine the status enum based on the --report-status flag
-	var status bpb.ReportStatusRequest_BootstrapStatus
-	switch cfg.ReportStatus {
-	case "complete":
-		status = bpb.ReportStatusRequest_BOOTSTRAP_STATUS_SUCCESS
-		// Update card status for successful completion
-		controlCard.Status = bpb.ControlCardState_CONTROL_CARD_STATUS_INITIALIZED
-	case "error":
-		status = bpb.ReportStatusRequest_BOOTSTRAP_STATUS_FAILURE
-		// Revert/Set card status for errors
-		controlCard.Status = bpb.ControlCardState_CONTROL_CARD_STATUS_UNSPECIFIED
-	default:
-		status = bpb.ReportStatusRequest_BOOTSTRAP_STATUS_UNSPECIFIED
-		// Default card status
-		controlCard.Status = bpb.ControlCardState_CONTROL_CARD_STATUS_INITIALIZED
-	}
+	//  Process the first message to initiate the stream/handshake
+	bStatus, msg, cStatus := parseReportMessage(cfg.ReportMessages[0])
 
-	// Build the request
-	req := buildReportStatusRequest(status, cfg.ReportMessage, controlCard)
+	slog.Info("sending initial report message", "msg", msg, "status", bStatus.String())
 
-	// Authenticate and send
-	stream, err := sendReportStream(ctx, cfg, client, req)
+	// Update the controlCard pointer so discovery state is reflected in object state
+	controlCard.Status = cStatus
+	firstReq := buildReportStatusRequest(chassis, bStatus, msg, cStatus)
+
+	stream, err := sendReportStream(ctx, cfg, client, firstReq)
 	if err != nil {
 		return err
 	}
 
-	// Wait for EOF to ensure the server actually processed
-	// the stream before we drop the TCP connection.
+	// iterate over the remaining messages, sending each in turn
+	for i, raw := range cfg.ReportMessages[1:] {
+		bStatus, msg, cStatus := parseReportMessage(raw)
+
+		slog.Info("sending additional report message",
+			"msg", msg,
+			"status", bStatus.String(),
+			"index", i+1)
+
+		controlCard.Status = cStatus
+		nextReq := buildReportStatusRequest(chassis, bStatus, msg, cStatus)
+		if err := sendReportStatus(stream, nextReq); err != nil {
+			return fmt.Errorf("failed to send message %s(%d): %w", msg, i+1, err)
+		}
+	}
+
+	// Graceful Teardown
 	if err := stream.CloseSend(); err != nil {
 		slog.Warn("failed to close report stream", "err", err)
 	}
 
-	_, err = stream.Recv()
-	if err != io.EOF {
-		slog.Warn("unexpected response after report", "err", err)
+	// Drain stream until EOF
+	for {
+		_, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			slog.Warn("unexpected response after report", "err", err)
+			break
+		}
 	}
 
 	return nil
@@ -253,5 +285,5 @@ func AttemptReporting(ctx context.Context,
 	}
 	defer conn.Close() // Ensures closure even if runReporting panics
 
-	return runReporting(ctx, cfg, conn, card)
+	return runReporting(ctx, cfg, conn, chassis, card)
 }

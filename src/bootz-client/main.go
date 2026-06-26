@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	flag "github.com/spf13/pflag"
@@ -65,8 +66,7 @@ type Config struct {
 	MaxDuration         time.Duration
 	SkipReboot          bool
 	Mode                string
-	ReportMessage       string
-	ReportStatus        string
+	ReportMessages      []string
 	SendFinalReport     bool
 	BootstrapJsonFile   string
 	SilenceZTP          bool
@@ -206,20 +206,16 @@ var (
 		"provision",
 		"Operation mode: 'provision' for full run, 'report' to send a status message.",
 	)
-	reportMessage = flag.StringP(
+	reportMessages = flag.StringArrayP(
 		"report-message", "R",
-		"",
-		"The text message to send when in 'report' mode.",
+		[]string{},
+		fmt.Sprintf("Status and message pair. Format: '<status>%s<message>', where status is "+
+			"one of %s, %s or %s.", StatusDelimiter, StatusInfo, StatusError, StatusComplete),
 	)
 	sendFinalReport = flag.BoolP(
 		"send-final-report", "F",
 		false,
 		"Send a final 'SUCCESS' status report upon successful provisioning.",
-	)
-	reportStatus = flag.StringP(
-		"report-status", "S",
-		"info",
-		"Status level for the report: 'info', 'error', or 'complete'.",
 	)
 	bootstrapJsonFile = flag.StringP(
 		"bootstrap-json-file", "j",
@@ -283,7 +279,6 @@ func setupFlagsConfig() {
 		fmt.Fprintln(os.Stderr, "\nMODES & REPORTING:")
 		printCustomFlag(os.Stderr,
 			"mode",
-			"report-status",
 			"report-message",
 			"send-final-report")
 
@@ -349,19 +344,29 @@ func validateFlags() error {
 		return fmt.Errorf("invalid --mode %q; must be 'provision', or 'report'", *mode)
 	}
 
-	// if reporting mode
+	// Logic for reporting mode
 	if *mode == "report" {
-		// Validate status type
-		switch *reportStatus {
-		case "info", "error", "complete":
-			// valid
-		default:
-			return fmt.Errorf("invalid --report-status %q; must be 'info', 'error', or 'complete'", *reportStatus)
+		// Ensure at least one message is provided
+		if reportMessages == nil || len(*reportMessages) == 0 {
+			return fmt.Errorf("--report-message (-R) is required when mode is 'report'")
 		}
 
-		// Ensure a message is provided
-		if *reportMessage == "" {
-			return fmt.Errorf("--report-message is required")
+		// Validate the prefix of each message if a colon is present
+		for _, raw := range *reportMessages {
+			level, _, found := strings.Cut(raw, ":")
+			if found {
+				switch level {
+				case StatusInfo, StatusError, StatusComplete:
+					// valid prefix
+				default:
+					// valid (as will treat entire string as info message), but issue a warning
+					// in case this isn't the intent
+					slog.Warn("unrecognised status prefix in report message",
+						"level", level,
+						"raw_input", raw,
+						"expected", []string{StatusInfo, StatusError, StatusComplete})
+				}
+			}
 		}
 	}
 	return nil
@@ -436,8 +441,7 @@ func main() {
 		MaxDuration:         *maxDuration,
 		SkipReboot:          *skipReboot,
 		Mode:                *mode,
-		ReportMessage:       *reportMessage,
-		ReportStatus:        *reportStatus,
+		ReportMessages:      *reportMessages,
 		SendFinalReport:     *sendFinalReport,
 		BootstrapJsonFile:   *bootstrapJsonFile,
 		SilenceZTP:          *silenceZTP,
@@ -502,7 +506,7 @@ func main() {
 	)
 
 	if cfg.Verbose {
-		LogBanner("Bootz %sing complete", cfg.Mode)
+		LogBanner("Bootz %sing Complete", strings.Title(cfg.Mode))
 	}
 
 	// Mode-specific exit behavior

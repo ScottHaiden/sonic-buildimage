@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	DefaultTPMPath    = "/dev/tpm0"                   // default node for the TPM 2.0 i/f
+	DefaultTPMPath    = "/dev/tpmrm0"                 // default node for the TPM 2.0 i/f
 	IDevIdContextPath = "/run/tpm/idevid_context.bin" // IDevId context file
 )
 
@@ -147,17 +147,7 @@ func resolveIDevIDCert(tpm transport.TPM,
 	return getIDevIDCertificate(tpm, name, nvIndex)
 }
 
-// toDER ensures all input (PEM or DER) is rendered as raw DER
-func toDER(data []byte) []byte {
-	block, _ := pem.Decode(data)
-	if block != nil {
-		return block.Bytes // It was PEM, now it's DER
-	}
-	return data // already DER
-}
-
-// ResolveIDevID acquires the Initial Device Identity (IDevID) credentials.
-// It handles the switch between simulation (disk) and production (TPM) sources.
+// ResolveIDevID acquires the IDevID credentials, handling multi-cert chains in both fields.
 func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byte, error) {
 	// Simulation path: If files are provided, skip the TPM entirely.
 	if publicKeyFile != "" && privateKeyFile != "" {
@@ -165,7 +155,8 @@ func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byt
 		return LoadIDevIDFromDisk(publicKeyFile, privateKeyFile)
 	}
 
-	// Production path: Access physical hardware.
+	// Production path: check for IDevId certificate files that have been created, falling
+	// back to reading the certs from the TPM directly
 	slog.Info("accessing TPM for IDevID chain", "device", DefaultTPMPath)
 
 	// Open the TPM device
@@ -173,37 +164,74 @@ func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byt
 	if err != nil {
 		return nil, nil, fmt.Errorf("open tpm at %s: %w", DefaultTPMPath, err)
 	}
-
-	// Use a closure or a direct close to ensure hardware resources are freed.
 	defer tpmDevice.Close()
 
 	target := GetIDevIDTargetInfo()
 	slog.Info("initializing certificate NV indexes", "platform", target.Name)
 
-	// Read Leaf Certificate
-	leaf, err := resolveIDevIDCert(tpmDevice, "leaf",
-		target.LeafFile, target.LeafIndex)
+	// Read Leaf Certificate (may be 1 or more certs)
+	leaf, err := resolveIDevIDCert(
+		tpmDevice, "leaf", target.LeafFile, target.LeafIndex)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read IDevID leaf cert: %w", err)
 	}
-
-	// Read Intermediate Certificate
-	intermediate, err := resolveIDevIDCert(tpmDevice, "intermediate",
-		target.InterFile, target.InterIndex)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read IDevID intermediate cert: %w", err)
+	if len(leaf) == 0 {
+		return nil, nil, fmt.Errorf("read IDevID leaf cert: source is empty")
 	}
 
-	// Convert both to PEM and concatenate
+	// Decode the leaf to check its contents
 	var pemChain strings.Builder
+	block, rest := pem.Decode(leaf)
 
-	pem.Encode(&pemChain, &pem.Block{Type: "CERTIFICATE", Bytes: toDER(leaf)})
-	pem.Encode(&pemChain, &pem.Block{Type: "CERTIFICATE", Bytes: toDER(intermediate)})
+	leafIsChain := false
 
-	certChain := []byte(pemChain.String())
-	slog.Info("resolved IDevId certificate chain from TPM as PEM",
-		"size_bytes", len(certChain))
-	return nil, certChain, nil
+	if block == nil {
+		slog.Info("leaf certificate is raw DER; wrapping")
+		pem.Encode(&pemChain, &pem.Block{Type: "CERTIFICATE", Bytes: leaf})
+	} else {
+		slog.Info("leaf certificate is PEM; preserving entire blob")
+		pemChain.Write(leaf)
+		// If there's non-whitespace data after the first PEM block, it's a chain
+		if len(strings.TrimSpace(string(rest))) > 0 {
+			leafIsChain = true
+		}
+	}
+
+	// Process Intermediate (Only if leaf wasn't already a chain)
+	if !leafIsChain && (target.InterFile != "" || target.InterIndex != 0) {
+		intermediate, err := resolveIDevIDCert(
+			tpmDevice, "intermediate", target.InterFile, target.InterIndex)
+
+		// process each intermermediate cert (though should only be one)
+		if err == nil && len(intermediate) > 0 {
+			slog.Info("processing intermediate(s)")
+			// Process Intermediate
+			iBlock, _ := pem.Decode(intermediate)
+			if iBlock == nil {
+				slog.Info("intermediate is raw DER; wrapping")
+				pem.Encode(&pemChain, &pem.Block{Type: "CERTIFICATE", Bytes: intermediate})
+			} else {
+				slog.Info("intermediate is PEM; preserving blob")
+				pemChain.Write(intermediate)
+			}
+		} else if err != nil {
+			slog.Warn("could not read configured intermediate", "err", err)
+		} else if len(intermediate) == 0 {
+			// unexpected, but as leaf exists, just issue a warning
+			slog.Info("intermediate cert source returned no data; continuing with leaf only")
+		}
+	} else if leafIsChain {
+		slog.Info("leaf already contains a chain; skipping intermediate check")
+	}
+
+	finalPEM := pemChain.String()
+	certCount := strings.Count(finalPEM, "-----BEGIN CERTIFICATE-----")
+
+	slog.Info("resolved IDevId certificate chain",
+		"size_bytes", len(finalPEM),
+		"cert_count", certCount)
+
+	return nil, []byte(finalPEM), nil
 }
 
 // readContext reads the TPM IdevId context from a file
@@ -310,7 +338,7 @@ func ResolveAndSignNonce(idevidPriv *rsa.PrivateKey, nonceHex string) ([]byte, e
 
 	// Open the TPM device
 	// Using /dev/tpm0 directly; if using a Resource Manager, swap to /dev/tpmrm0
-	tpm, err := linuxtpm.Open("/dev/tpm0")
+	tpm, err := linuxtpm.Open(DefaultTPMPath)
 	if err != nil {
 		return nil, fmt.Errorf("could not open TPM device: %w", err)
 	}
