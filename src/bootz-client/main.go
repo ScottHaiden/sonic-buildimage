@@ -21,6 +21,9 @@ import (
 
 // global consts
 const (
+	// bootzRuntimeDir stores transient bootz runtime artifacts.
+	bootzRuntimeDir = "/run/bootz"
+
 	// sonicVersionYaml is used to identify if this is a SONiC device
 	sonicVersionYaml = "/etc/sonic/sonic_version.yml"
 
@@ -64,7 +67,7 @@ type Config struct {
 	HttpConnectTimeout  time.Duration
 	HttpDownloadTimeout time.Duration
 	MaxDuration         time.Duration
-	SkipReboot          bool
+	AutoReboot          bool
 	Mode                string
 	ReportMessages      []string
 	SendFinalReport     bool
@@ -197,10 +200,10 @@ var (
 		1*time.Hour,
 		"Total time for provisioning before forcing a reboot.",
 	)
-	skipReboot = flag.BoolP(
-		"skip-reboot", "o",
+	autoReboot = flag.BoolP(
+		"auto-reboot", "A",
 		false,
-		"Do not reboot the device after successful provisioning.",
+		"Automatically reboot the device after a successful install or provisioning.",
 	)
 	mode = flag.StringP(
 		"mode", "M",
@@ -295,7 +298,7 @@ func setupFlagsConfig() {
 
 		fmt.Fprintln(os.Stderr, "\nOPERATIONAL PARAMETERS:")
 		printCustomFlag(os.Stderr,
-			"skip-reboot",
+			"auto-reboot",
 			"ntp-addr",
 			"ntp-timeout",
 			"max-duration",
@@ -446,7 +449,7 @@ func main() {
 		HttpConnectTimeout:  *httpConnectTimeout,
 		HttpDownloadTimeout: *httpDownloadTimeout,
 		MaxDuration:         *maxDuration,
-		SkipReboot:          *skipReboot,
+		AutoReboot:          *autoReboot,
 		Mode:                *mode,
 		ReportMessages:      *reportMessages,
 		SendFinalReport:     *sendFinalReport,

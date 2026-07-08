@@ -209,7 +209,8 @@ func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byt
 			iBlock, _ := pem.Decode(intermediate)
 			if iBlock == nil {
 				slog.Info("intermediate is raw DER; wrapping")
-				pem.Encode(&pemChain, &pem.Block{Type: "CERTIFICATE", Bytes: intermediate})
+				pem.Encode(&pemChain,
+					&pem.Block{Type: "CERTIFICATE", Bytes: intermediate})
 			} else {
 				slog.Info("intermediate is PEM; preserving blob")
 				pemChain.Write(intermediate)

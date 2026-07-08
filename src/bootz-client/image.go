@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	ImagePath = "/tmp/bootz_downloaded_image.bin" // SWI image-file
+	ImagePath = bootzRuntimeDir + "/downloaded_image.bin" // SONiC bin image
 )
 
 // downloadImage fetches an OS image from HTTP/HTTPS and saves it locally.
@@ -83,6 +83,9 @@ func downloadImage(ctx context.Context, cfg *Config, url string, localPath strin
 	}
 
 	// Create Local File only after headers are validated
+	if err := ensureParentDir(localPath); err != nil {
+		return fmt.Errorf("failed to prepare image path %s: %w", localPath, err)
+	}
 	out, err := os.Create(localPath)
 	if err != nil {
 		return fmt.Errorf("failed to create local file: %w", err)

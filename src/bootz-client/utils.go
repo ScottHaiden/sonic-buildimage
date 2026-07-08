@@ -185,9 +185,8 @@ func EnsureNativeZTPSilenced() error {
 
 // Reboot triggers a system restart using the 'sudo reboot' command.
 func Reboot(cfg *Config) error {
-	// First check if the user explicitly requested to skip
-	if cfg.SkipReboot {
-		slog.Info("skipping reboot", "flag", cfg.SkipReboot)
+	// First check if device should reboot after image installation
+	if !cfg.AutoReboot {
 		return nil
 	}
 
@@ -216,4 +215,21 @@ func JoinIfNotEmpty(dir, file string) string {
 		return ""
 	}
 	return filepath.Join(dir, file)
+}
+
+// ensureDir creates the directory specified by path, including any necessary
+// parent directories (equivalent to 'mkdir -p'). If the directory already
+// exists, it also returns nil.
+func ensureDir(path string) error {
+	if err := os.MkdirAll(path, 0755); err != nil {
+		return fmt.Errorf("failed to ensure directory %q exists: %w", path, err)
+	}
+	return nil
+}
+
+// ensureParentDir ensures that the parent directory of the specified file path
+// exists.
+func ensureParentDir(path string) error {
+	// filepath.Dir returns "." if there is no directory component in the path.
+	return ensureDir(filepath.Dir(path))
 }

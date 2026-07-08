@@ -168,6 +168,9 @@ func (bc *BootzContext) writeBootstrapJsonData(resp *bpb.BootstrapDataResponse, 
 		return err
 	}
 
+	if err := ensureParentDir(filename); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filename, jsonData, 0644); err != nil {
 		return err
 	}
@@ -275,6 +278,10 @@ func (bc *BootzContext) processBootstrapConfig(
 
 		// Write the contents to the file specified by the flag
 		// 0644 sets permissions to: Owner (Read/Write), Group (Read), Others (Read)
+		if err := ensureParentDir(cfg.ConfigDBFile); err != nil {
+			return fmt.Errorf("failed to prepare vendor config path %s: %w",
+				cfg.ConfigDBFile, err)
+		}
 		if err := os.WriteFile(cfg.ConfigDBFile, config, 0644); err != nil {
 			return fmt.Errorf("failed to write vendor config to %s: %w",
 				cfg.ConfigDBFile, err)
