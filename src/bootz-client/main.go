@@ -42,38 +42,46 @@ const (
 
 	// For reading chassis info from inventory file(json)
 	chassisReadSentinel = "SELF"
+
+	// defaultBootstrapJsonDir is used when a bootstrap-json-handler is
+	// configured but no explicit output directory was given.
+	defaultBootstrapJsonDir = "/run/bootz"
+
+	// bootstrapJsonFileName is the fixed filename written inside the bootstrap JSON directory.
+	bootstrapJsonFileName = "bootstrap-data-response.json"
 )
 
 // global config struct
 type Config struct {
-	Verbose             bool
-	InsecureBoot        bool
-	BootzAddresses      []string
-	NtpServers          []string
-	NtpCmd              string
-	NtpTimeout          time.Duration
-	ChassisDescriptor   string
-	ChassisScript       string
-	ConfigDBFile        string
-	ConfigInstaller     string
-	ImageFile           string
-	InstallImageCmd     string
-	IgnoreImageError    bool
-	IdevidCertFile      string
-	IdevidKeyFile       string
-	ManufCertFile       string
-	ConnTimeout         time.Duration
-	HttpTimeout         time.Duration
-	HttpConnectTimeout  time.Duration
-	HttpDownloadTimeout time.Duration
-	MaxDuration         time.Duration
-	AutoReboot          bool
-	Mode                string
-	ReportMessages      []string
-	SendFinalReport     bool
-	BootstrapJsonFile   string
-	SilenceZTP          bool
-	VoucherValidity     bool
+	Verbose              bool
+	InsecureBoot         bool
+	BootzAddresses       []string
+	NtpServers           []string
+	NtpCmd               string
+	NtpTimeout           time.Duration
+	ChassisDescriptor    string
+	ChassisScript        string
+	ConfigDBFile         string
+	ConfigInstaller      string
+	ImageFile            string
+	InstallImageCmd      string
+	IgnoreImageError     bool
+	IdevidCertFile       string
+	IdevidKeyFile        string
+	ManufCertFile        string
+	ConnTimeout          time.Duration
+	HttpTimeout          time.Duration
+	HttpConnectTimeout   time.Duration
+	HttpDownloadTimeout  time.Duration
+	MaxDuration          time.Duration
+	AutoReboot           bool
+	Mode                 string
+	ReportMessages       []string
+	SendFinalReport      bool
+	BootstrapJsonDir     string
+	BootstrapJsonHandler string
+	SilenceZTP           bool
+	VoucherValidity      bool
 }
 
 // BootzContext encapsulates the active state of a Bootstrapping session.
@@ -221,10 +229,15 @@ var (
 		false,
 		"Send a final 'SUCCESS' status report upon successful provisioning.",
 	)
-	bootstrapJsonFile = flag.StringP(
-		"bootstrap-json-file", "j",
+	bootstrapJsonDir = flag.StringP(
+		"bootstrap-json-dir", "j",
 		"",
-		"Path to write the received BootstrapDataResponse (JSON).",
+		"Directory to write the received BootstrapDataResponse as "+bootstrapJsonFileName+".",
+	)
+	bootstrapJsonHandler = flag.StringP(
+		"bootstrap-json-handler", "J",
+		"",
+		"Path to a binary to process bootstrap artifacts (use 'SELF' for platform default).",
 	)
 	showVersion = flag.BoolP(
 		"version", "v",
@@ -299,14 +312,15 @@ func setupFlagsConfig() {
 		fmt.Fprintln(os.Stderr, "\nOPERATIONAL PARAMETERS:")
 		printCustomFlag(os.Stderr,
 			"auto-reboot",
+			"bootstrap-json-dir",
+			"bootstrap-json-handler",
+			"max-duration",
 			"ntp-addr",
 			"ntp-timeout",
-			"max-duration",
 			"timeout",
+			"voucher-validity",
 			"verbose",
-			"bootstrap-json-file",
-			"version",
-			"voucher-validity")
+			"version")
 
 		fmt.Fprintln(os.Stderr, "\nHTTP & IMAGE DOWNLOAD AND INSTALL SETTINGS:")
 		printCustomFlag(os.Stderr,
@@ -429,38 +443,50 @@ func main() {
 
 	// initialise global config
 	cfg := &Config{
-		Verbose:             *verbose,
-		InsecureBoot:        *insecureBoot,
-		BootzAddresses:      *bootzAddresses,
-		NtpServers:          *ntpServers,
-		NtpCmd:              *ntpCmd,
-		NtpTimeout:          *ntpTimeout,
-		ChassisDescriptor:   *chassisDescriptor,
-		ChassisScript:       *chassisScript,
-		ConfigDBFile:        *configDBFile,
-		ConfigInstaller:     *configInstaller,
-		ImageFile:           *imageFile,
-		InstallImageCmd:     *installImageCmd,
-		IgnoreImageError:    *ignoreImageError,
-		IdevidCertFile:      *idevidCertFile,
-		IdevidKeyFile:       *idevidKeyFile,
-		ManufCertFile:       *manufCertFile,
-		ConnTimeout:         *connTimeout,
-		HttpConnectTimeout:  *httpConnectTimeout,
-		HttpDownloadTimeout: *httpDownloadTimeout,
-		MaxDuration:         *maxDuration,
-		AutoReboot:          *autoReboot,
-		Mode:                *mode,
-		ReportMessages:      *reportMessages,
-		SendFinalReport:     *sendFinalReport,
-		BootstrapJsonFile:   *bootstrapJsonFile,
-		SilenceZTP:          *silenceZTP,
-		VoucherValidity:     *voucherValidity,
+		Verbose:              *verbose,
+		InsecureBoot:         *insecureBoot,
+		BootzAddresses:       *bootzAddresses,
+		NtpServers:           *ntpServers,
+		NtpCmd:               *ntpCmd,
+		NtpTimeout:           *ntpTimeout,
+		ChassisDescriptor:    *chassisDescriptor,
+		ChassisScript:        *chassisScript,
+		ConfigDBFile:         *configDBFile,
+		ConfigInstaller:      *configInstaller,
+		ImageFile:            *imageFile,
+		InstallImageCmd:      *installImageCmd,
+		IgnoreImageError:     *ignoreImageError,
+		IdevidCertFile:       *idevidCertFile,
+		IdevidKeyFile:        *idevidKeyFile,
+		ManufCertFile:        *manufCertFile,
+		ConnTimeout:          *connTimeout,
+		HttpConnectTimeout:   *httpConnectTimeout,
+		HttpDownloadTimeout:  *httpDownloadTimeout,
+		MaxDuration:          *maxDuration,
+		AutoReboot:           *autoReboot,
+		Mode:                 *mode,
+		ReportMessages:       *reportMessages,
+		SendFinalReport:      *sendFinalReport,
+		BootstrapJsonDir:     *bootstrapJsonDir,
+		BootstrapJsonHandler: *bootstrapJsonHandler,
+		SilenceZTP:           *silenceZTP,
+		VoucherValidity:      *voucherValidity,
 	}
 	LogStartupConfig(cfg)
 
 	// internal logic/platform resolution
 	cfg.NtpCmd = ResolveNTPBinary(cfg.NtpCmd)
+
+	if cfg.BootstrapJsonHandler == "SELF" {
+		cfg.BootstrapJsonHandler = GetDefaultBootstrapJsonHandler()
+		if cfg.BootstrapJsonHandler == "" {
+			slog.Warn("no default bootstrap JSON handler for this platform")
+		}
+	}
+
+	if cfg.BootstrapJsonHandler != "" && cfg.BootstrapJsonDir == "" {
+		cfg.BootstrapJsonDir = defaultBootstrapJsonDir
+	}
 
 	if cfg.Verbose {
 		LogBanner("Bootz Sonic Client")

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	ownershipvoucher "github.com/openconfig/bootz/common/ownership_voucher"
@@ -198,6 +199,34 @@ func runConfigInstaller(installerPath, configFilePath string) error {
 	return nil
 }
 
+// runBootstrapJsonHandler invokes the configured handler binary with
+// -bootzdir <dir> and reports the outcome back to the bootz-server.
+func (bc *BootzContext) runBootstrapJsonHandler(handlerPath, bootzDir string) error {
+	slog.Info("running bootstrap JSON handler", "path", handlerPath, "bootz-dir", bootzDir)
+
+	bc.ReportInfoStatus("Running bootstrap JSON handler %s", handlerPath)
+	cmd := exec.Command(handlerPath, "-bootzdir", bootzDir)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode := exitErr.ExitCode()
+			slog.Error("bootstrap JSON handler failed",
+				"exit_code", exitCode, "output", string(output))
+			bc.ReportFailureStatus(
+				fmt.Sprintf("Bootstrap JSON handler exited with code %d", exitCode))
+			return fmt.Errorf("bootstrap JSON handler: exit code %d (output: %s)",
+				exitCode, output)
+		}
+		slog.Error("bootstrap JSON handler failed", "error", err, "output", string(output))
+		bc.ReportFailureStatus(fmt.Sprintf("Bootstrap JSON handler failed: %v", err))
+		return fmt.Errorf("bootstrap JSON handler: %w (output: %s)", err, output)
+	}
+
+	slog.Info("bootstrap JSON handler completed successfully", "output", string(output))
+	bc.ReportInfoStatus("Bootstrap JSON handler completed successfully")
+	return nil
+}
+
 // processBootstrapConfig extracts and executes the bootstrap instructions
 // from a signed response.
 //
@@ -228,14 +257,15 @@ func (bc *BootzContext) processBootstrapConfig(
 	slog.Info("received bootstrap config")
 
 	// optionally save entire bootstrap data as json
-	if cfg.BootstrapJsonFile != "" {
-		if err := bc.writeBootstrapJsonData(data, cfg.BootstrapJsonFile); err != nil {
+	if cfg.BootstrapJsonDir != "" {
+		jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
+		if err := bc.writeBootstrapJsonData(data, jsonFilePath); err != nil {
 			return fmt.Errorf("failed to write bootstrap-data to %s: %w",
-				cfg.BootstrapJsonFile, err)
+				jsonFilePath, err)
 		}
 
 		slog.Info("successfully wrote bootstrap-data(JSON)",
-			"filename", cfg.BootstrapJsonFile)
+			"filename", jsonFilePath)
 	}
 
 	// Check if the IntendedImage message exists
@@ -294,6 +324,19 @@ func (bc *BootzContext) processBootstrapConfig(
 			}
 		} else {
 			slog.Info("skipping config installed, no config installer configured")
+		}
+	}
+
+	if cfg.BootstrapJsonHandler != "" {
+		if err := bc.runBootstrapJsonHandler(cfg.BootstrapJsonHandler, cfg.BootstrapJsonDir); err != nil {
+			return err
+		}
+		if cfg.BootstrapJsonDir == defaultBootstrapJsonDir {
+			jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
+			if err := os.Remove(jsonFilePath); err != nil {
+				slog.Warn("failed to remove bootstrap JSON file",
+					"path", jsonFilePath, "error", err)
+			}
 		}
 	}
 

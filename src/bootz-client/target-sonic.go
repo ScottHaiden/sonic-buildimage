@@ -78,7 +78,13 @@ func GetDefaultNTPBinary() string {
 	return ntpBinaryChronyd
 }
 
-// ExecuteStandardInstaller executes standard SWI installer
+// GetDefaultBootstrapJsonHandler returns the platform default handler for SONiC.
+// TODO: set a real default when a SONiC handler is available.
+func GetDefaultBootstrapJsonHandler() string {
+	return ""
+}
+
+// ExecuteStandardInstaller executes standard SWI insaller
 func ExecuteStandardInstaller(ctx context.Context, localPath string) (*exec.Cmd, error) {
 	slog.Info("executing installer",
 		"command", "sonic-installer",
