@@ -837,7 +837,12 @@ sudo cp $IMAGE_CONFIGS/bootz/bootz.service $FILESYSTEM_ROOT_USR_LIB_SYSTEMD_SYST
 echo "bootz.service" | sudo tee -a $GENERATED_SERVICE_FILE
 sudo LANG=C chroot $FILESYSTEM_ROOT systemctl enable bootz.service
 
-{% if IMAGE_TYPE == "recovery" %}
+{% if IMAGE_TYPE != "recovery" %}
+# Copy configwriter service file (SONiC only, not SONIE)
+sudo cp $IMAGE_CONFIGS/configwriter/configwriter.service $FILESYSTEM_ROOT_USR_LIB_SYSTEMD_SYSTEM/configwriter.service
+echo "configwriter.service" | sudo tee -a $GENERATED_SERVICE_FILE
+sudo LANG=C chroot $FILESYSTEM_ROOT systemctl enable configwriter.service
+{% else %}
 # Configure Docker ramdisk storage service (SONIE only)
 sudo install -D -m 0755 $IMAGE_CONFIGS/docker-ramdisk/docker-ramdisk.sh $FILESYSTEM_ROOT/usr/local/bin/docker-ramdisk.sh
 sudo install -D -m 0644 $IMAGE_CONFIGS/docker-ramdisk/docker-ramdisk.service $FILESYSTEM_ROOT_USR_LIB_SYSTEMD_SYSTEM/docker-ramdisk.service
