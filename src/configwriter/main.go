@@ -58,6 +58,9 @@ func main() {
 	// { "boot_config": {...}, "authz": {...}, "pathz": {...},
 	//   "certz_profiles": {...}, "credentials": {...} }
 	data, err := os.ReadFile(*inputFile)
+	if os.IsNotExist(err) {
+		return
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "reading input: %v\n", err)
 		os.Exit(1)
@@ -81,5 +84,11 @@ func main() {
 				"writing section %q: %v\n", name, err)
 			os.Exit(1)
 		}
+	}
+
+	if err := os.Remove(*inputFile); err != nil {
+		fmt.Fprintf(os.Stderr,
+			"removing input file: %v\n", err)
+		os.Exit(1)
 	}
 }
