@@ -5,8 +5,6 @@ package writer
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 )
 
 type Config struct {
@@ -78,25 +76,11 @@ func GetWriter(name string) SectionWriter {
 	if w, ok := writers[name]; ok {
 		return w
 	}
-	return &JSONWriter{}
+	return &noopWriter{}
 }
 
-type JSONWriter struct{}
+type noopWriter struct{}
 
-func (w *JSONWriter) Write(cfg *Config, name string, data json.RawMessage) error {
-	if err := os.MkdirAll(cfg.OutputRoot, 0755); err != nil {
-		return err
-	}
-
-	var parsed any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return err
-	}
-	formatted, err := json.MarshalIndent(parsed, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	out := filepath.Join(cfg.OutputRoot, name+".json")
-	return os.WriteFile(out, append(formatted, '\n'), 0644)
+func (w *noopWriter) Write(cfg *Config, name string, data json.RawMessage) error {
+	return nil
 }
