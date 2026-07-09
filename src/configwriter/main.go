@@ -59,6 +59,7 @@ func main() {
 	//   "certz_profiles": {...}, "credentials": {...} }
 	data, err := os.ReadFile(*inputFile)
 	if os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "input file %s not found, nothing to do\n", *inputFile)
 		return
 	}
 	if err != nil {
@@ -91,4 +92,6 @@ func main() {
 			"removing input file: %v\n", err)
 		os.Exit(1)
 	}
+
+	fmt.Fprintf(os.Stderr, "successfully wrote all sections and removed %s\n", *inputFile)
 }
