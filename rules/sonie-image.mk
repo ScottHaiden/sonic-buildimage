@@ -9,3 +9,4 @@ $(TARGET_PATH)/$(SONIE_IMAGE): $(TARGET_PATH)/$(SONIE_UKI)
 	PAYLOAD_UKI=$(TARGET_PATH)/$(SONIE_UKI) \
 	FILESYSTEM_ROOT=fsroot-$(CONFIGURED_PLATFORM)-recovery \
 	./build_image.sh $@
+	chmod +x $@

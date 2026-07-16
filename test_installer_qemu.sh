@@ -383,7 +383,7 @@ prepare_imageset() {
   # Create payloads
   echo "Creating self-extracting installer..."
   local payload_tar="payload.tar"
-  tar -cf "$payload_tar" -C "$IMAGESET_DIR" .
+  tar -cf "$payload_tar" -C "$IMAGESET_DIR" installer
 
   # Construct final script
   cp "$SHARCH_BODY" "$IMAGESET_FILE"
