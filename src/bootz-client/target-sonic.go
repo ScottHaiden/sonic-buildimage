@@ -130,16 +130,6 @@ func GetChassisScriptUsage() string {
 		"or 'SELF' to read from " + defaultInventoryJSONPath + "."
 }
 
-// PrepareImageFile sets execute permissions on the downloaded image
-// so it can run as a self-extracting SONiC binary.
-func PrepareImageFile(localPath string) error {
-	slog.Info("preparing self-extracting image file", "path", localPath)
-	if err := os.Chmod(localPath, 0755); err != nil {
-		return fmt.Errorf("chmod +x failed: %w", err)
-	}
-	return nil
-}
-
 // GetDefaultBootstrapJsonHandler returns the platform default handler for SONiC.
 // TODO: set a real default when a SONiC handler is available.
 func GetDefaultBootstrapJsonHandler() string {
@@ -218,8 +208,34 @@ func PlatformReboot() error {
 	return nil
 }
 
-// ExecuteStandardInstaller runs the downloaded image as a self-extracting binary.
-func ExecuteStandardInstaller(ctx context.Context, localPath string) (*exec.Cmd, error) {
+// ExecuteSelfExtractingInstaller runs the downloaded image as a self-extracting binary.
+func ExecuteSelfExtractingInstaller(ctx context.Context, localPath string) (*exec.Cmd, error) {
+	slog.Info("preparing self-extracting image file", "path", localPath)
+	if err := os.Chmod(localPath, 0755); err != nil {
+		return nil, fmt.Errorf("chmod +x failed: %w", err)
+	}
 	slog.Info("executing self-extracting installer", "path", localPath)
 	return exec.CommandContext(ctx, localPath), nil
+}
+
+// ExecuteInstallManager runs the downloaded image installer at localPath via a
+// call to install manager.
+func ExecuteInstallManager(ctx context.Context, localPath string) (*exec.Cmd, error) {
+	// Install Manager requires us to specify an os update result path, but bootz
+	// client does not examine it; it only checks the exit code for success or
+	// failure, so we'll give it a temp file and then delete it here.
+	installManagerUpdateResult, err := os.CreateTemp("", "installManagerUpdateResult.*.pbascii")
+	// If we failed to get a tempfile, or we failed to close the FD for it,
+	if err != nil {
+		return nil, err
+	}
+	defer installManagerUpdateResult.Close()
+	defer os.Remove(installManagerUpdateResult.Name())
+	cmd := []string{"sudo", "install_manager",
+		"--os_update_path", localPath,
+		"--os_update_result_path", installManagerUpdateResult.Name(),
+		"--skip_config_migration", "true",
+	}
+	slog.Info("executing install_manager command", "command", cmd)
+	return exec.CommandContext(ctx, cmd[0], cmd[1:]...), nil
 }

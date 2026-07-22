@@ -171,12 +171,13 @@ func validateImageHash(localPath, expectedHash, algorithm string) error {
 // install files, custom install scripts and standard SONiC install
 func (bc *BootzContext) executeInstallCmd(
 	ctx context.Context, cfg *Config, localPath string) (*exec.Cmd, error) {
-	// Platform default install method
-	if cfg.InstallImageCmd == "" || cfg.InstallImageCmd == platformDefaultSentinel {
-		if err := PrepareImageFile(localPath); err != nil {
-			return nil, err
-		}
-		return ExecuteStandardInstaller(ctx, localPath)
+
+	// 'install commands' that require special handling.
+	switch cfg.InstallImageCmd {
+	case "", installManagerSentinel:
+		return ExecuteInstallManager(ctx, localPath)
+	case selfExtractingSentinel:
+		return ExecuteSelfExtractingInstaller(ctx, localPath)
 	}
 
 	// Custom command (primarily for testing purposes)

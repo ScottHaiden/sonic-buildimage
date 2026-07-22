@@ -37,8 +37,11 @@ const (
 	// the installer lock and ConfigDB during the Bootz flow.
 	ztpServiceName = "ztp.service"
 
-	// platformDefaultSentinel triggers the platform's built-in install method.
-	platformDefaultSentinel = "SELF"
+	// selfExtractingSentinel triggers the platform's built-in install method.
+	selfExtractingSentinel = "SELF"
+
+	// For using install-manager
+	installManagerSentinel = "INSTALL-MANAGER"
 
 	// For reading chassis info from inventory file(json)
 	chassisReadSentinel = "SELF"
@@ -167,9 +170,11 @@ var (
 	)
 	installImageCmd = flag.StringP(
 		"install-cmd", "I",
-		platformDefaultSentinel,
-		"Install override: Alternative program for image install "+
-			"(use 'SELF' for platform default).",
+		installManagerSentinel,
+		"Install override: path to an alternative program for image install, "+
+			"or a special keyword for specific behavior. "+
+			"use 'SELF' for self-extraction; "+
+			"use 'INSTALL-MANAGER' or leave empty for install_manager.",
 	)
 	ignoreImageError = flag.BoolP(
 		"ignore-image-error", "G",
