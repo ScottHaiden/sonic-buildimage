@@ -1,5 +1,6 @@
 [Unit]
 Description=BootZ Bootstrap Service
+ConditionPathExists=/host/bootz_config.json
 After=network-online.target rc-local.service
 Wants=network-online.target
 
