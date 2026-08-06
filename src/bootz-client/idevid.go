@@ -7,8 +7,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha512"
 	"encoding/asn1"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -22,8 +20,8 @@ import (
 )
 
 const (
-	DefaultTPMPath    = "/dev/tpmrm0"                 // default node for the TPM 2.0 i/f
-	IDevIdContextPath = "/run/tpm/idevid_context.bin" // IDevId context file
+	DefaultTPMPath    = "/dev/tpmrm0"                 // default TPM 2.0 node
+	IDevIdContextPath = "/run/tpm/idevid_context.bin" // IDevID context file
 )
 
 // getIDevIDCertificate uses the provided TPM transport to read the
@@ -170,8 +168,7 @@ func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byt
 	slog.Info("initializing certificate NV indexes", "platform", target.Name)
 
 	// Read Leaf Certificate (may be 1 or more certs)
-	leaf, err := resolveIDevIDCert(
-		tpmDevice, "leaf", target.LeafFile, target.LeafIndex)
+	leaf, err := resolveIDevIDCert(tpmDevice, "leaf", target.LeafFile, target.LeafIndex)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read IDevID leaf cert: %w", err)
 	}
@@ -235,51 +232,51 @@ func ResolveIDevID(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, []byt
 	return nil, []byte(finalPEM), nil
 }
 
-// readContext reads the TPM IdevId context from a file
-func readContext(t transport.TPM, path string) (tpm2.TPMHandle, error) {
-	ctxFileData, err := os.ReadFile(path)
+// ResolveAndSignData signs arbitrary byte data using the IDevID credential.
+// It handles both simulation (RSA) and production (TPM) signing paths.
+func ResolveAndSignData(idevidPriv *rsa.PrivateKey, data []byte) ([]byte, error) {
+	if idevidPriv != nil {
+		slog.Info("using simulation IDevID for signing challenge data")
+		return signDataWithKey(idevidPriv, data)
+	}
+
+	slog.Info("accessing hardware TPM for IDevID signing")
+
+	tpm, err := linuxtpm.Open(DefaultTPMPath)
 	if err != nil {
-		return 0, fmt.Errorf("failed to read context file: %w", err)
+		return nil, fmt.Errorf("could not open TPM device: %w", err)
 	}
+	defer tpm.Close()
 
-	if len(ctxFileData) < 18 { // 16 (Header) + 2 (Blob Size)
-		return 0, fmt.Errorf("context file too small")
-	}
-	slog.Info("successfully read context file", "path", path, "bytes", len(ctxFileData))
-
-	// The TPM Header (Sequence, Handle, Hierarchy)
-	seq := binary.BigEndian.Uint64(ctxFileData[0:8])
-	hnd := binary.BigEndian.Uint32(ctxFileData[8:12])
-	hie := binary.BigEndian.Uint32(ctxFileData[12:16])
-
-	// The ContextBlob starts at index 16.
-	// Index 16-17 is the size. Skip these 2 bytes
-	// because the go-tpm library adds them automatically.
-	actualData := ctxFileData[18:]
-
-	// Execute the load command
-	loadCmd := tpm2.ContextLoad{
-		Context: tpm2.TPMSContext{
-			Sequence:    seq,
-			SavedHandle: tpm2.TPMHandle(hnd),
-			Hierarchy:   tpm2.TPMHandle(hie),
-			ContextBlob: tpm2.TPM2BContextData{
-				Buffer: actualData,
-			},
-		},
-	}
-
-	loadRsp, err := loadCmd.Execute(t)
+	// Load the IDevID context via the platform-specific method
+	keyHandle, err := ReadIDevIDContext(tpm)
 	if err != nil {
-		return 0, fmt.Errorf("TPM_RC_SIZE Fix Attempt (DataLen=%d): %w",
-			len(actualData), err)
+		return nil, fmt.Errorf("failed to load IDevID context: %w", err)
 	}
-	return loadRsp.LoadedHandle, nil
+
+	defer func() {
+		if _, err := (tpm2.FlushContext{FlushHandle: keyHandle}).Execute(tpm); err != nil {
+			slog.Warn("failed to flush IDevID handle from TPM",
+				"handle", fmt.Sprintf("0x%08X", keyHandle), "err", err)
+		}
+	}()
+
+	slog.Info("IDevID handle loaded for signing",
+		"handle", fmt.Sprintf("0x%08X", keyHandle))
+
+	signedData, err := signDataWithTPM(tpm, keyHandle, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to sign challenge data via TPM: %w", err)
+	}
+
+	slog.Info("challenge data signed successfully",
+		"size_bytes", len(signedData))
+	return signedData, nil
 }
 
-// signNonceChallenge signs a digest using the TPM and returns the DER encoded R|S signature.
+// signDataWithTPM signs a digest using the TPM and returns the DER encoded R|S signature.
 // This is an internal helper used when in Production mode.
-func signNonceChallenge(t transport.TPM,
+func signDataWithTPM(t transport.TPM,
 	keyHandle tpm2.TPMHandle,
 	dataToSign []byte) ([]byte, error) {
 	// Prepare SHA-384 digest (Standard for Arista P-384 IDevID)
@@ -325,52 +322,43 @@ func signNonceChallenge(t transport.TPM,
 	return derSig, nil
 }
 
-// ResolveAndSignNonce signs a challenge based on the mode (Simulation vs Production).
-// It returns the signature as a byte slice (DER encoded) or an error if any step fails.
-func ResolveAndSignNonce(idevidPriv *rsa.PrivateKey, nonceHex string) ([]byte, error) {
-	// Simulation Path: RSA signing
-	if idevidPriv != nil {
-		slog.Info("using simulation IDevID for signing challenge")
-		return signNonceChallengeWithKey(idevidPriv, nonceHex)
-	}
+// IsIDevIDAvailable checks whether IDevId credentials are accessible
+// without fully loading them. Used for hardware profile auto-detection.
+func IsIDevIDAvailable() bool {
+	target := GetIDevIDTargetInfo()
 
-	//  Production Path: TPM signing
-	slog.Info("accessing hardware TPM for IDevID signing")
-
-	// Open the TPM device
-	// Using /dev/tpm0 directly; if using a Resource Manager, swap to /dev/tpmrm0
-	tpm, err := linuxtpm.Open(DefaultTPMPath)
-	if err != nil {
-		return nil, fmt.Errorf("could not open TPM device: %w", err)
-	}
-	defer tpm.Close()
-
-	// Load the context from the binary file
-	ctxPath := IDevIdContextPath
-	keyHandle, err := readContext(tpm, ctxPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load IDevID context from %s: %w", ctxPath, err)
-	}
-
-	// Flush the transient handle to prevent TPM memory exhaustion.
-	defer func() {
-		if _, err := (tpm2.FlushContext{FlushHandle: keyHandle}).Execute(tpm); err != nil {
-			slog.Warn("failed to flush IDevID handle from TPM",
-				"handle", fmt.Sprintf("0x%08X", keyHandle), "err", err)
+	// Check if leaf cert file exists on disk
+	if target.LeafFile != "" {
+		if _, err := os.Stat(target.LeafFile); err == nil {
+			slog.Debug("IDevID available via file", "path", target.LeafFile)
+			return true
 		}
-	}()
-
-	slog.Info("IDevID handle loaded successfully", "handle", fmt.Sprintf("0x%08X", keyHandle))
-
-	// Sign the hex string bytes using the P-384 TPM logic
-	signedNonce, err := signNonceChallenge(tpm, keyHandle, []byte(nonceHex))
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign nonce challenge via TPM: %w", err)
 	}
 
-	slog.Info("nonce challenge signed successfully",
-		"size_bytes", len(signedNonce),
-		"hex_prefix", hex.EncodeToString(signedNonce)[:64],
-	)
-	return signedNonce, nil
+	// Check if IDevID context file exists
+	if _, err := os.Stat(IDevIdContextPath); err == nil {
+		slog.Debug("IDevID available via context file", "path", IDevIdContextPath)
+		return true
+	}
+
+	// Try reading the leaf cert NV index from TPM
+	if target.LeafIndex != 0 {
+		tpmDevice, err := linuxtpm.Open(DefaultTPMPath)
+		if err != nil {
+			slog.Debug("TPM not available for IDevID check", "err", err)
+			return false
+		}
+		defer tpmDevice.Close()
+
+		readPub := tpm2.NVReadPublic{
+			NVIndex: tpm2.TPMHandle(target.LeafIndex),
+		}
+		if _, err := readPub.Execute(tpmDevice); err == nil {
+			slog.Debug("IDevID available via TPM NV index",
+				"index", fmt.Sprintf("0x%08X", target.LeafIndex))
+			return true
+		}
+	}
+
+	return false
 }

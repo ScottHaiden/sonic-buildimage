@@ -6,9 +6,16 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/google/go-tpm/tpm2"
+	"github.com/google/go-tpm/tpm2/transport"
+	attestz "github.com/openconfig/attestz/proto/tpm_enrollz"
 )
 
 const (
@@ -23,11 +30,45 @@ const (
 
 	// Manuf root cert for verifying ownership-voucher signatures
 	SonicManufCertFile = "/etc/certs/ARISTA_ROOT_CA.crt"
+
+	// ImagePath is where the downloaded image is stored on SONiC.
+	ImagePath = bootzRuntimeDir + "/downloaded_image.bin"
+
+	// VendorConfigPath is the SONiC configuration database path.
+	VendorConfigPath = "/etc/sonic/config_db.json"
+
+	// tpm2ImportCertifyPath is empty because SONiC does not support TPM 2.0
+	// hardware authentication without an IDevID.
+	tpm2ImportCertifyPath = ""
+
+	// DefaultBootstrapJsonDir is where the bootstrap JSON artifact is written on SONiC.
+	// (persistent folder required)
+	DefaultBootstrapJsonDir = "/host/bootz"
 )
+
+// GetDefaultBootzProtocol returns the default Bootz protocol for SONiC.
+func GetDefaultBootzProtocol() string {
+	return "v0.6"
+}
 
 // IsSonicSupported returns true because this binary was built for SONiC.
 func IsSonicSupported() bool {
 	return true
+}
+
+// IsTPM20WithoutIDevIDSupported reports whether this target supports the TPM 2.0
+// EK/PPK hardware-authentication flow without an IDevID.
+func IsTPM20WithoutIDevIDSupported() bool {
+	return false
+}
+
+// processTPMImportCertifyChallenge reports that TPM 2.0 hardware authentication
+// without an IDevID is unavailable on SONiC.
+func processTPMImportCertifyChallenge(
+	_ string,
+	_, _, _, _ []byte,
+) (*attestz.HMACChallengeResponse, error) {
+	return nil, fmt.Errorf("TPM 2.0 without IDevID is not supported on SONiC")
 }
 
 // GetTargetInfo populates platform specific config structure
@@ -78,16 +119,107 @@ func GetDefaultNTPBinary() string {
 	return ntpBinaryChronyd
 }
 
+// GetDefaultChassisScript returns the default chassis discovery method for SONiC.
+func GetDefaultChassisScript() string {
+	return "SELF"
+}
+
+// GetChassisScriptUsage returns the platform-specific help text for --chassis-script.
+func GetChassisScriptUsage() string {
+	return "Chassis override: Path to a script that returns the chassis descriptor, " +
+		"or 'SELF' to read from " + defaultInventoryJSONPath + "."
+}
+
+// PrepareImageFile sets execute permissions on the downloaded image
+// so it can run as a self-extracting SONiC binary.
+func PrepareImageFile(localPath string) error {
+	slog.Info("preparing self-extracting image file", "path", localPath)
+	if err := os.Chmod(localPath, 0755); err != nil {
+		return fmt.Errorf("chmod +x failed: %w", err)
+	}
+	return nil
+}
+
 // GetDefaultBootstrapJsonHandler returns the platform default handler for SONiC.
 // TODO: set a real default when a SONiC handler is available.
 func GetDefaultBootstrapJsonHandler() string {
 	return ""
 }
 
-// ExecuteStandardInstaller executes standard SWI insaller
+// GetDefaultPlatformConfigFile returns the target startup configuration path.
+func GetDefaultPlatformConfigFile() string {
+	return VendorConfigPath
+}
+
+// GetDefaultSendFinalReport returns false on SONiC.
+func GetDefaultSendFinalReport() bool {
+	return false
+}
+
+// ShouldRemoveImageAfterInstall returns true on SONiC because
+// sonic-installer copies the image into its own image management.
+func ShouldRemoveImageAfterInstall() bool {
+	return true
+}
+
+// ReadIDevIDContext reads the TPM IDevID context from the
+// pre-determined file on disk and loads it.
+func ReadIDevIDContext(t transport.TPM) (tpm2.TPMHandle, error) {
+	ctxFileData, err := os.ReadFile(IDevIdContextPath)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read context file: %w", err)
+	}
+
+	if len(ctxFileData) < 18 { // 16 (Header) + 2 (Blob Size)
+		return 0, fmt.Errorf("context file too small")
+	}
+	slog.Info("successfully read context file",
+		"path", IDevIdContextPath, "bytes", len(ctxFileData))
+
+	// The TPM Header (Sequence, Handle, Hierarchy)
+	seq := binary.BigEndian.Uint64(ctxFileData[0:8])
+	hnd := binary.BigEndian.Uint32(ctxFileData[8:12])
+	hie := binary.BigEndian.Uint32(ctxFileData[12:16])
+
+	// The ContextBlob starts at index 16.
+	// Index 16-17 is the size. Skip these 2 bytes
+	// because the go-tpm library adds them automatically.
+	actualData := ctxFileData[18:]
+
+	loadCmd := tpm2.ContextLoad{
+		Context: tpm2.TPMSContext{
+			Sequence:    seq,
+			SavedHandle: tpm2.TPMHandle(hnd),
+			Hierarchy:   tpm2.TPMHandle(hie),
+			ContextBlob: tpm2.TPM2BContextData{
+				Buffer: actualData,
+			},
+		},
+	}
+
+	// Execute the load command
+	loadRsp, err := loadCmd.Execute(t)
+	if err != nil {
+		return 0, fmt.Errorf("TPM context load failed (DataLen=%d): %w",
+			len(actualData), err)
+	}
+	return loadRsp.LoadedHandle, nil
+}
+
+// PlatformReboot triggers a system restart.
+// On SONiC this is the standard reboot mechanism.
+func PlatformReboot() error {
+	slog.Info("executing SONiC reboot", "command", "reboot")
+	cmd := exec.Command("reboot")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to trigger SONiC reboot: %v, output: %s", err, string(output))
+	}
+	return nil
+}
+
+// ExecuteStandardInstaller runs the downloaded image as a self-extracting binary.
 func ExecuteStandardInstaller(ctx context.Context, localPath string) (*exec.Cmd, error) {
-	slog.Info("executing installer",
-		"command", "sonic-installer",
-		"path", localPath)
-	return exec.CommandContext(ctx, "sudo", "sonic-installer", "install", localPath), nil
+	slog.Info("executing self-extracting installer", "path", localPath)
+	return exec.CommandContext(ctx, localPath), nil
 }

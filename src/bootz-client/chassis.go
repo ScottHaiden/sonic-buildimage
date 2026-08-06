@@ -22,14 +22,14 @@ const (
 	defaultInventoryJSONPath = "/run/inventory.json"
 
 	// Default location of the chassis metadata script.
-	getChassisScript = "/usr/local/bin/bootz-get-chassis.py"
+	getChassisScript = "/usr/sbin/bootz-get-chassis.py"
 )
 
-// formatSonicJsonToPrototext translates the SONiC Python script's JSON schema
+// formatPlatformJsonToPrototext translates the platform JSON schema
 // into a Bootz-compliant Prototext string. It returns an error if the JSON
 // is malformed or if the script reported an internal platform error.
 // Use intermediate prototext format for flexibility and logging reasons
-func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
+func formatPlatformJsonToPrototext(jsonData []byte) (string, error) {
 	var data struct {
 		Manufacturer string `json:"manufacturer"`
 		Part         string `json:"part_number"`
@@ -44,15 +44,15 @@ func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
 
 	// Check for JSON unmarshaling errors
 	if err := json.Unmarshal(jsonData, &data); err != nil {
-		return "", fmt.Errorf("failed to parse sonic discovery json: %w", err)
+		return "", fmt.Errorf("failed to parse platform discovery json: %w", err)
 	}
 
 	// Check if the script itself reported a content error
 	if data.Error != "" {
-		return "", fmt.Errorf("sonic discovery script reported an internal error: %s", data.Error)
+		return "", fmt.Errorf("platform discovery script reported an internal error: %s", data.Error)
 	}
 
-	// XXX, default chassis serial-number & part-number pending resolution of Sonic discovery
+	// XXX, default chassis serial-number & part-number pending resolution of Platform discovery
 	if data.Serial == "" {
 		data.Serial = "<unknown>"
 	}
@@ -70,7 +70,7 @@ func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
 		return "", fmt.Errorf("discovery json is missing mandatory chassis serial number")
 	}
 
-	slog.Info("parsed sonic discovery data",
+	slog.Info("parsed platform discovery data",
 		"manufacturer", data.Manufacturer,
 		"part", data.Part,
 		"serial", data.Serial,
@@ -102,10 +102,10 @@ func formatSonicJsonToPrototext(jsonData []byte) (string, error) {
 	return sb.String(), nil
 }
 
-// discoverSonicChassis runs the platform discovery script to obtain the chassis and control
+// discoverPlatformChassis runs the platform discovery script to obtain the chassis and control
 // card details and converts the resulting JSON into Prototext format.
-func discoverSonicChassis(scriptPath string) (string, error) {
-	slog.Info("executing sonic discovery script", "path", scriptPath)
+func discoverPlatformChassis(scriptPath string) (string, error) {
+	slog.Info("executing platform discovery script", "path", scriptPath)
 
 	// Run the chassis discovery script
 	out, err := exec.Command(scriptPath).Output()
@@ -121,7 +121,7 @@ func discoverSonicChassis(scriptPath string) (string, error) {
 	// Trim the bytes directly to avoid extra string allocations
 	cleanOut := bytes.TrimSpace(out)
 
-	prototext, err := formatSonicJsonToPrototext(cleanOut)
+	prototext, err := formatPlatformJsonToPrototext(cleanOut)
 	if err != nil {
 		return "", fmt.Errorf("convert discovery JSON to prototext: %w", err)
 	}
@@ -132,12 +132,13 @@ func discoverSonicChassis(scriptPath string) (string, error) {
 // getChassisDescriptor prioritizes:
 // - Explicit chassis-description string (cmd-line option)
 // - Custom script flag (cmd-line option)
-// - Dynamic SONiC discovery (default python script)
+// - Dynamic platform discovery
 func getChassisDescriptor(cfg *Config) (string, error) {
-	// Command-line explicit string override
+	// Command-line explicit JSON override
 	if cfg.ChassisDescriptor != "" {
 		slog.Info("using supplied chassis descriptor")
-		return cfg.ChassisDescriptor, nil
+		return formatPlatformJsonToPrototext(
+			bytes.TrimSpace([]byte(cfg.ChassisDescriptor)))
 	}
 
 	// Read Inventory file directly
@@ -147,7 +148,7 @@ func getChassisDescriptor(cfg *Config) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("failed to read SELF chassis file: %w", err)
 		}
-		return formatSonicJsonToPrototext(bytes.TrimSpace(data))
+		return formatPlatformJsonToPrototext(bytes.TrimSpace(data))
 	}
 
 	// Otherwise, run discovery script, first determine which script to run (Default vs. Custom)
@@ -156,7 +157,7 @@ func getChassisDescriptor(cfg *Config) (string, error) {
 		scriptPath = cfg.ChassisScript
 	}
 
-	discovered, err := discoverSonicChassis(scriptPath)
+	discovered, err := discoverPlatformChassis(scriptPath)
 	if err != nil {
 		// Log the specific error from the script
 		slog.Warn("chassis discovery script failed", "script", scriptPath, "err", err)

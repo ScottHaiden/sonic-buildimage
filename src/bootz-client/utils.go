@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -19,9 +20,15 @@ import (
 	"log/slog"
 )
 
+// logFileHandle holds the log file opened by InitLogging so it can be
+// explicitly closed on shutdown via CloseLogFile.
+var logFileHandle *os.File
+
 // InitLogging sets up the global slog logger.
 // If debug is true, it includes file and line numbers in every log entry.
-func InitLogging(debug bool) {
+// If logFilePath is non-empty, logs are also written to that file (in addition
+// to stdout), enabling dual console+file logging for foreground mode.
+func InitLogging(debug bool, logFilePath string) {
 	level := slog.LevelInfo
 	if debug {
 		level = slog.LevelDebug
@@ -34,10 +41,30 @@ func InitLogging(debug bool) {
 		Level: level,
 	}
 
-	handler := slog.NewTextHandler(os.Stdout, opts)
+	var w io.Writer = os.Stdout
+	if logFilePath != "" {
+		f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			slog.Warn("cannot open log file, continuing with console only",
+				"path", logFilePath, "err", err)
+		} else {
+			logFileHandle = f
+			w = io.MultiWriter(os.Stdout, f)
+		}
+	}
+
+	handler := slog.NewTextHandler(w, opts)
 
 	// Set the global logger so slog.Info(...) works everywhere
 	slog.SetDefault(slog.New(handler))
+}
+
+// CloseLogFile closes the log file opened by InitLogging, if any.
+func CloseLogFile() {
+	if logFileHandle != nil {
+		logFileHandle.Close()
+		logFileHandle = nil
+	}
 }
 
 // LogStartupConfig logs the supplied command-line parameters
@@ -183,29 +210,13 @@ func EnsureNativeZTPSilenced() error {
 	return fmt.Errorf("native ztp service still active after timeout")
 }
 
-// Reboot triggers a system restart using the 'sudo reboot' command.
+// Reboot triggers a platform-specific system restart.
+// Implemented in platform-specific target files.
 func Reboot(cfg *Config) error {
-	// First check if device should reboot after image installation
 	if !cfg.AutoReboot {
 		return nil
 	}
-
-	// Respect the test/simulation flag
-	if cfg.ImageFile != "" {
-		slog.Info("test mode: simulating system reboot (skipping actual command)")
-		return nil
-	}
-
-	slog.Info("executing: sudo reboot")
-	cmd := exec.Command("sudo", "reboot")
-
-	// Use CombinedOutput to capture errors if the command fails to trigger
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("failed to trigger reboot: %v, output: %s", err, string(output))
-	}
-
-	return nil
+	return PlatformReboot()
 }
 
 // JoinIfNotEmpty returns an empty string if the file is empty,

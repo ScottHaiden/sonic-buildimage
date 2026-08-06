@@ -23,10 +23,6 @@ import (
 	bpb "github.com/openconfig/bootz/proto/bootz"
 )
 
-const (
-	ImagePath = bootzRuntimeDir + "/downloaded_image.bin" // SONiC bin image
-)
-
 // downloadImage fetches an OS image from HTTP/HTTPS and saves it locally.
 // Returns: (finalPath, bytesWritten, error)
 func downloadImage(ctx context.Context, cfg *Config, url string, localPath string) error {
@@ -175,24 +171,19 @@ func validateImageHash(localPath, expectedHash, algorithm string) error {
 // install files, custom install scripts and standard SONiC install
 func (bc *BootzContext) executeInstallCmd(
 	ctx context.Context, cfg *Config, localPath string) (*exec.Cmd, error) {
-	// Manual Override
-	if cfg.InstallImageCmd != "" {
-		if cfg.InstallImageCmd == selfExtractingSentinel {
-			slog.Info("preparing self-extracting image file", "path", localPath)
-			if err := os.Chmod(localPath, 0755); err != nil {
-				return nil, fmt.Errorf("chmod +x failed: %w", err)
-			}
-			return exec.CommandContext(ctx, localPath), nil
+	// Platform default install method
+	if cfg.InstallImageCmd == "" || cfg.InstallImageCmd == platformDefaultSentinel {
+		if err := PrepareImageFile(localPath); err != nil {
+			return nil, err
 		}
-
-		// Custom command (primarily for testing purposes)
-		slog.Info("preparing image install",
-			"command", cfg.InstallImageCmd,
-			"path", localPath)
-		return exec.CommandContext(ctx, cfg.InstallImageCmd, localPath), nil
+		return ExecuteStandardInstaller(ctx, localPath)
 	}
 
-	return ExecuteStandardInstaller(ctx, localPath)
+	// Custom command (primarily for testing purposes)
+	slog.Info("preparing image install",
+		"command", cfg.InstallImageCmd,
+		"path", localPath)
+	return exec.CommandContext(ctx, cfg.InstallImageCmd, localPath), nil
 }
 
 // installImage executes the SONiC installer command to apply the validated image.
@@ -218,11 +209,7 @@ func (bc *BootzContext) installImage(ctx context.Context, cfg *Config, localPath
 	slog.Info("sonic installer completed successfully",
 		"output", string(output))
 
-	// Trigger the reboot (if requested)
 	bc.ReportInfoStatus("SWI installation successful")
-	if err := Reboot(bc.config); err != nil {
-		return fmt.Errorf("SWI installed but reboot failed: %w", err)
-	}
 	return nil
 }
 
@@ -288,13 +275,16 @@ func (bc *BootzContext) ProcessIntendedImage(
 	}
 
 	// Installation succeeded: Cleanup and Log results
-	if err := os.Remove(imageFile); err != nil {
-		slog.Warn("installation successful but failed to remove image file",
-			"imageFile", imageFile, "err", err)
+	if ShouldRemoveImageAfterInstall() {
+		if err := os.Remove(imageFile); err != nil {
+			slog.Warn("installation successful but failed to remove image file",
+				"imageFile", imageFile, "err", err)
+		} else {
+			slog.Info("image file removed after install",
+				"imageFile", imageFile)
+		}
 	} else {
-		slog.Info("image installation successful and image file removed",
-			"version", version,
-			"uri", url,
+		slog.Info("image file retained after install",
 			"imageFile", imageFile)
 	}
 	bc.ReportInfoStatus("Image installation successful, version %s, url %s", version, url)

@@ -5,7 +5,12 @@ package main
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,7 +20,6 @@ import (
 	"time"
 
 	ownershipvoucher "github.com/openconfig/bootz/common/ownership_voucher"
-	"github.com/openconfig/bootz/common/signature"
 	bpb "github.com/openconfig/bootz/proto/bootz"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -101,14 +105,52 @@ func (bc *BootzContext) verifyVoucher(ovRaw []byte,
 	return pdc, nil
 }
 
-// verifyResponseSignature checks the signature on the actual bootstrap data.
-func (bc *BootzContext) verifyResponseSignature(
-	ocCert *x509.Certificate, resp *bpb.GetBootstrapDataResponse) error {
-	data := resp.GetSerializedBootstrapData()
-	sig := resp.GetResponseSignature()
+// verifyResponseSignature checks that sigB64 (base64-encoded) is a valid
+// signature over data, issued by the ownership certificate.
+// In V0.6 data is the serialized bootstrap data; in V1 it is the encrypted payload.
+func verifyResponseSignature(ocCert *x509.Certificate, data []byte, sigB64 string) error {
+	if ocCert == nil {
+		return fmt.Errorf("security validation failed: ownership certificate is missing")
+	}
+	if len(data) == 0 {
+		return fmt.Errorf("security validation failed: bootstrap data is missing")
+	}
+	if len(sigB64) == 0 {
+		return fmt.Errorf("security validation failed: response signature is missing")
+	}
 
-	// Validate the response signature using the verified OC
-	if err := signature.Verify(ocCert, data, sig); err != nil {
+	sig, err := base64.StdEncoding.DecodeString(sigB64)
+	if err != nil {
+		return fmt.Errorf("failed to decode response signature: %w", err)
+	}
+
+	slog.Debug("verifying response signature",
+		"ownership_public_key_type", fmt.Sprintf("%T", ocCert.PublicKey))
+	// bootz.proto defines response_signature as PKCS#1 v1.5 with SHA-256. Although
+	// PKCS#1 v1.5 is RSA-specific and the proto does not define an ECDSA variant,
+	// EOS extends response verification to ECDSA while retaining SHA-256 for both
+	// P-256 and P-384 keys. Do not use the upstream signature.Verify here: it
+	// selects the response digest from the certificate's SignatureAlgorithm and
+	// supports ECDSA only with SHA-384. A certificate's signature algorithm does
+	// not determine the digest used to sign the Bootz response.
+	digest := sha256.Sum256(data)
+	signatureAlgorithm := "unsupported"
+	switch pub := ocCert.PublicKey.(type) {
+	case *rsa.PublicKey:
+		signatureAlgorithm = "SHA256-RSA"
+		err = rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig)
+	case *ecdsa.PublicKey:
+		signatureAlgorithm = "ECDSA-SHA256"
+		if !ecdsa.VerifyASN1(pub, digest[:], sig) {
+			err = fmt.Errorf("ECDSA signature not verified")
+		}
+	default:
+		err = fmt.Errorf("unsupported ownership public key type: %T", pub)
+	}
+	slog.Debug("verifying response signature",
+		"key_type", fmt.Sprintf("%T", ocCert.PublicKey),
+		"signature_algorithm", signatureAlgorithm)
+	if err != nil {
 		return fmt.Errorf("response signature invalid: %w", err)
 	}
 
@@ -145,10 +187,18 @@ func (bc *BootzContext) validateArtifacts(
 	}
 	bc.ReportInfoStatus("Ownership certificate verified")
 
-	// Verify the final payload signature
-	res := bc.verifyResponseSignature(ocCert, resp)
+	// Verify the final payload signature.
+	// In V1, response_signature covers the encrypted data, not the plaintext.
+	signedData := resp.GetSerializedBootstrapData()
+	if bc.streamV1 != nil {
+		signedData = bc.encryptedBootstrapData
+	}
+	if err := verifyResponseSignature(ocCert, signedData, resp.GetResponseSignature()); err != nil {
+		bc.ReportFailureStatus("Response signature verification failed")
+		return err
+	}
 	bc.ReportInfoStatus("Response signature verified")
-	return res
+	return nil
 }
 
 // writeBootstrapJsonData writes entire BootstrapDataResponse to a JSON file
@@ -256,21 +306,11 @@ func (bc *BootzContext) processBootstrapConfig(
 	data := responses[0]
 	slog.Info("received bootstrap config")
 
-	// optionally save entire bootstrap data as json
-	if cfg.BootstrapJsonDir != "" {
-		jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
-		if err := bc.writeBootstrapJsonData(data, jsonFilePath); err != nil {
-			return fmt.Errorf("failed to write bootstrap-data to %s: %w",
-				jsonFilePath, err)
-		}
-
-		slog.Info("successfully wrote bootstrap-data(JSON)",
-			"filename", jsonFilePath)
-	}
-
 	// Check if the IntendedImage message exists
 	intendedImage := data.GetIntendedImage()
-	if intendedImage == nil {
+	if cfg.SkipImageInstall {
+		slog.Info("skipping image installation per --skip-image-install flag")
+	} else if intendedImage == nil {
 		slog.Warn("intended image not provided. skipping SWI install.")
 	} else {
 		if cfg.Verbose {
@@ -282,6 +322,19 @@ func (bc *BootzContext) processBootstrapConfig(
 		if cfg.Verbose {
 			LogBanner("Intended Image Complete")
 		}
+	}
+
+	// optionally save entire bootstrap data as json
+	// (ensure this is done after image installation which creates and mounts the paths)
+	if cfg.BootstrapJsonDir != "" {
+		jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
+		if err := bc.writeBootstrapJsonData(data, jsonFilePath); err != nil {
+			return fmt.Errorf("failed to write bootstrap-data to %s: %w",
+				jsonFilePath, err)
+		}
+
+		slog.Info("successfully wrote bootstrap-data(JSON)",
+			"filename", jsonFilePath)
 	}
 
 	// Vendor config is only attribute of interest (for now)
@@ -308,18 +361,18 @@ func (bc *BootzContext) processBootstrapConfig(
 
 		// Write the contents to the file specified by the flag
 		// 0644 sets permissions to: Owner (Read/Write), Group (Read), Others (Read)
-		if err := ensureParentDir(cfg.ConfigDBFile); err != nil {
+		if err := ensureParentDir(cfg.PlatformConfigFile); err != nil {
 			return fmt.Errorf("failed to prepare vendor config path %s: %w",
-				cfg.ConfigDBFile, err)
+				cfg.PlatformConfigFile, err)
 		}
-		if err := os.WriteFile(cfg.ConfigDBFile, config, 0644); err != nil {
+		if err := os.WriteFile(cfg.PlatformConfigFile, config, 0644); err != nil {
 			return fmt.Errorf("failed to write vendor config to %s: %w",
-				cfg.ConfigDBFile, err)
+				cfg.PlatformConfigFile, err)
 		}
-		slog.Info("successfully wrote vendor config", "filename", cfg.ConfigDBFile)
+		slog.Info("successfully wrote vendor config", "filename", cfg.PlatformConfigFile)
 
 		if cfg.ConfigInstaller != "" {
-			if err := runConfigInstaller(cfg.ConfigInstaller, cfg.ConfigDBFile); err != nil {
+			if err := runConfigInstaller(cfg.ConfigInstaller, cfg.PlatformConfigFile); err != nil {
 				return err // This will trigger a retry in ExecuteWithRetry
 			}
 		} else {
@@ -331,12 +384,11 @@ func (bc *BootzContext) processBootstrapConfig(
 		if err := bc.runBootstrapJsonHandler(cfg.BootstrapJsonHandler, cfg.BootstrapJsonDir); err != nil {
 			return err
 		}
-		if cfg.BootstrapJsonDir == defaultBootstrapJsonDir {
-			jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
-			if err := os.Remove(jsonFilePath); err != nil {
-				slog.Warn("failed to remove bootstrap JSON file",
-					"path", jsonFilePath, "error", err)
-			}
+		// Handler has processed the JSON file; remove it.
+		jsonFilePath := filepath.Join(cfg.BootstrapJsonDir, bootstrapJsonFileName)
+		if err := os.Remove(jsonFilePath); err != nil {
+			slog.Warn("failed to remove bootstrap JSON file",
+				"path", jsonFilePath, "error", err)
 		}
 	}
 
@@ -442,8 +494,7 @@ func getBootstrapDataStream(
 		Type: &bpb.Identity_IdevidCert{IdevidCert: string(idevidPub)},
 	}
 
-	// Construct the wrapper Bootstrap message
-	// Note. Only Bootz v0.6 is currently supported.
+	// Construct the wrapper Bootstrap message (V0.6)
 	initialReq := &bpb.BootstrapStreamRequest{
 		Type: &bpb.BootstrapStreamRequest_BootstrapRequest{
 			BootstrapRequest: req,
@@ -464,8 +515,75 @@ func getBootstrapDataStream(
 	}
 
 	bootstrapResp := bootstrapDataResp.GetBootstrapResponse()
+	if bootstrapResp == nil {
+		return nil, nil, fmt.Errorf("expected bootstrap_response, got %v", bootstrapDataResp)
+	}
 
 	return bootstrapResp, stream, nil
+}
+
+// getBootstrapDataStreamV1 handles the V1 streaming bootstrap workflow with HPKE decryption.
+// The identity and challenge-response flow varies based on the hardware profile.
+func getBootstrapDataStreamV1(
+	ctx context.Context,
+	cfg *Config,
+	client bpb.BootstrapClient,
+	req *bpb.GetBootstrapDataRequest,
+) (*bpb.GetBootstrapDataResponse, []byte, bpb.Bootstrap_BootstrapStreamV1Client, error) {
+	identity, idevidPriv, err := resolveV1Identity(cfg)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	req.Identity = identity
+
+	// Wrap the bootstrap request for the V1 stream
+	initialReq := &bpb.BootstrapStreamRequestV1{
+		Type: &bpb.BootstrapStreamRequestV1_BootstrapRequest{
+			BootstrapRequest: req,
+		},
+	}
+
+	// Authenticate and get HPKE private key
+	stream, hpkePrivKey, err := AuthenticateStreamV1(
+		ctx, cfg, client, idevidPriv, initialReq)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	// Receive V1 bootstrap response
+	slog.Info("waiting for V1 bootstrap data response")
+	resp, err := stream.Recv()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("failed to receive V1 bootstrap data: %w", err)
+	}
+
+	bootstrapResp := resp.GetBootstrapResponse()
+	if bootstrapResp == nil {
+		return nil, nil, nil, fmt.Errorf("expected V1 bootstrap_response, got %v", resp)
+	}
+
+	encryptedData := bootstrapResp.GetEncryptedSerializedBootstrapData()
+
+	// Decrypt the encrypted bootstrap data using HPKE
+	serializedBootstrapData, err := DecryptHPKE(
+		hpkePrivKey,
+		bootstrapResp.GetEncapsulatedKey(),
+		encryptedData,
+	)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("HPKE decryption failed: %w", err)
+	}
+
+	// Convert StreamBootstrapDataResponse to GetBootstrapDataResponse
+	// for compatibility with existing handleResponse()
+	compatResp := &bpb.GetBootstrapDataResponse{
+		OwnershipVoucher:        bootstrapResp.GetOwnershipVoucher(),
+		OwnershipCertificate:    bootstrapResp.GetOwnershipCertificate(),
+		ResponseSignature:       bootstrapResp.GetResponseSignature(),
+		SerializedBootstrapData: serializedBootstrapData,
+	}
+
+	return compatResp, encryptedData, stream, nil
 }
 
 // runProvisioning encapsulates the end-to-end gRPC bootstrapping logic for a
@@ -483,19 +601,31 @@ func runProvisioning(ctx context.Context,
 	controlCard *bpb.ControlCardState) error {
 	client := bpb.NewBootstrapClient(conn)
 
-	// build BootstrapRequest
 	nonce, err := GenerateNonce()
 	if err != nil {
 		return fmt.Errorf("nonce generation failed: %w", err)
 	}
 	req := buildBootstrapRequest(chassis, controlCard, nonce)
 
+	if cfg.BootzProtocol == "v1.0" {
+		return runProvisioningV1(ctx, cfg, client, chassis, controlCard, req, nonce)
+	}
+	return runProvisioningV06(ctx, cfg, client, chassis, controlCard, req, nonce)
+}
+
+func runProvisioningV06(ctx context.Context,
+	cfg *Config,
+	client bpb.BootstrapClient,
+	chassis *bpb.ChassisDescriptor,
+	controlCard *bpb.ControlCardState,
+	req *bpb.GetBootstrapDataRequest,
+	nonce string) error {
+
 	resp, stream, err := getBootstrapDataStream(ctx, cfg, client, req)
 	if err != nil {
 		return fmt.Errorf("getBootstrapDataStream failed: %w", err)
 	}
 
-	// Process and Execute
 	bc := &BootzContext{stream: stream, chassis: chassis, config: cfg}
 	if err := bc.handleResponse(
 		ctx, cfg, resp,
@@ -505,12 +635,49 @@ func runProvisioning(ctx context.Context,
 		return err
 	}
 
-	// Graceful Close: Tell the server client is done sending flushing any pending status reports
 	if err := stream.CloseSend(); err != nil {
 		slog.Warn("failed to close stream", "err", err)
 	}
 
-	// Wait for Server EOF to ensure the server received the final status report
+	_, err = stream.Recv()
+	if err != io.EOF {
+		slog.Warn("unexpected response", "expected", "eof", "err", err)
+	}
+
+	return nil
+}
+
+func runProvisioningV1(ctx context.Context,
+	cfg *Config,
+	client bpb.BootstrapClient,
+	chassis *bpb.ChassisDescriptor,
+	controlCard *bpb.ControlCardState,
+	req *bpb.GetBootstrapDataRequest,
+	nonce string) error {
+
+	resp, encryptedData, stream, err := getBootstrapDataStreamV1(ctx, cfg, client, req)
+	if err != nil {
+		return fmt.Errorf("getBootstrapDataStreamV1 failed: %w", err)
+	}
+
+	bc := &BootzContext{
+		streamV1:               stream,
+		chassis:                chassis,
+		config:                 cfg,
+		encryptedBootstrapData: encryptedData,
+	}
+	if err := bc.handleResponse(
+		ctx, cfg, resp,
+		controlCard.GetSerialNumber(),
+		chassis.GetSerialNumber(),
+		nonce); err != nil {
+		return err
+	}
+
+	if err := stream.CloseSend(); err != nil {
+		slog.Warn("failed to close V1 stream", "err", err)
+	}
+
 	_, err = stream.Recv()
 	if err != io.EOF {
 		slog.Warn("unexpected response", "expected", "eof", "err", err)

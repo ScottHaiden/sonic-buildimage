@@ -7,9 +7,9 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -96,13 +96,29 @@ func LoadIDevIDFromDisk(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, 
 	}
 
 	block, _ := pem.Decode(privKeyPEM)
-	if block == nil || block.Type != "RSA PRIVATE KEY" {
-		return nil, nil, fmt.Errorf("failed to decode RSA private key PEM")
+	if block == nil {
+		return nil, nil, fmt.Errorf("failed to decode private key PEM")
 	}
 
-	privKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to parse private key: %w", err)
+	var privKey *rsa.PrivateKey
+	switch block.Type {
+	case "RSA PRIVATE KEY":
+		privKey, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to parse PKCS#1 private key: %w", err)
+		}
+	case "PRIVATE KEY":
+		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to parse PKCS#8 private key: %w", err)
+		}
+		var ok bool
+		privKey, ok = parsed.(*rsa.PrivateKey)
+		if !ok {
+			return nil, nil, fmt.Errorf("PKCS#8 key is not RSA")
+		}
+	default:
+		return nil, nil, fmt.Errorf("unsupported private key type: %s", block.Type)
 	}
 
 	slog.Info("IDevID key pair read successfully",
@@ -112,35 +128,28 @@ func LoadIDevIDFromDisk(publicKeyFile, privateKeyFile string) (*rsa.PrivateKey, 
 	return privKey, pubKeyBytes, nil
 }
 
-// signNonceChallengeWithKey signs a hex-encoded nonce using an RSA private key.
-// It uses "Raw" PKCS#1 v1.5 signing (crypto.Hash(0)) to maintain
-// compatibility with the existing OpenSSL/C++ server-side verification.
-// Note. This is for simulation purposes only.
-func signNonceChallengeWithKey(idevidPriv *rsa.PrivateKey, nonceHex string) ([]byte, error) {
+// signDataWithKey signs raw bytes using an RSA private key with SHA-256,
+// matching the expected EVP_DigestSign(EVP_sha256()) behavior.
+func signDataWithKey(idevidPriv *rsa.PrivateKey, data []byte) ([]byte, error) {
 	if idevidPriv == nil {
 		return nil, fmt.Errorf("IDevID private key is nil")
 	}
 
-	slog.Info("processing nonce", "challenge", nonceHex, "length", len(nonceHex))
+	slog.Info("signing data", "length", len(data))
 
-	// Sign the raw nonce characters (ASCII hex) directly.
-	// Use crypto.Hash(0) so Go does not add a DigestInfo (SHA256 OID) header
-	signedNonce, err := rsa.SignPKCS1v15(
+	digest := sha256.Sum256(data)
+	sig, err := rsa.SignPKCS1v15(
 		rand.Reader,
 		idevidPriv,
-		crypto.Hash(0),
-		[]byte(nonceHex),
+		crypto.SHA256,
+		digest[:],
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to sign nonce: %w", err)
+		return nil, fmt.Errorf("failed to sign data: %w", err)
 	}
 
-	slog.Info("nonce challenge signed successfully",
-		"size_bytes", len(signedNonce),
-		"hex_prefix", hex.EncodeToString(signedNonce)[:64],
-	)
-
-	return signedNonce, nil
+	slog.Info("data signed successfully", "size_bytes", len(sig))
+	return sig, nil
 }
 
 // extractAndVerifyOC handles the degenerate CMS extraction and PDC trust validation.
@@ -166,11 +175,20 @@ func (bc *BootzContext) extractAndVerifyOC(ocRaw []byte, pdc *x509.Certificate) 
 		"subject", ocCert.Subject,
 		"issuer", ocCert.Issuer)
 
-	// Verify trust chain: OC -> PDC
+	// Collect intermediate certificates from the PKCS7 container
+	intermediates := x509.NewCertPool()
+	for _, cert := range p7.Certificates[1:] {
+		intermediates.AddCert(cert)
+		slog.Info("added intermediate certificate",
+			"subject", cert.Subject,
+			"issuer", cert.Issuer)
+	}
+
+	// Verify trust chain: OC -> [intermediates] -> PDC
 	roots := x509.NewCertPool()
 	roots.AddCert(pdc)
 	slog.Info("created trust pool with ownership-voucher PDC")
-	if _, err := ocCert.Verify(x509.VerifyOptions{Roots: roots}); err != nil {
+	if _, err := ocCert.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates}); err != nil {
 		return nil, fmt.Errorf("ownership certificate not trusted by PDC: %w", err)
 	}
 
