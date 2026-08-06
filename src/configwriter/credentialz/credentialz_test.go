@@ -151,6 +151,68 @@ func TestWriterAtomicallyReplacesInsecureAuthorizedKeys(t *testing.T) {
 	}
 }
 
+func TestWriterWritesAuthorizedUsers(t *testing.T) {
+	cfg := testConfig(t)
+	raw := json.RawMessage(`{
+		"users": [{
+			"policies": [{
+				"account": "alice",
+				"authorized_principals": {
+					"authorized_principals": [{
+						"authorized_user": "root",
+						"options": [{
+							"id": "STANDARD_OPTION_COMMAND",
+							"value": "show interfaces"
+						}]
+					}, {
+						"authorized_user": "operator"
+					}]
+				}
+			}, {
+				"account": "bob",
+				"authorized_principals": {
+					"authorized_principals": [{
+						"authorized_user": "root"
+					}]
+				}
+			}]
+		}]
+	}`)
+
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	path := filepath.Join(
+		cfg.OutputRoot, DefaultSSHDirectory, "alice", authorizedUsersFilename)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading authorized_users: %v", err)
+	}
+	want := "command=\"show interfaces\" root\noperator\n"
+	if string(data) != want {
+		t.Errorf("authorized_users:\n got: %q\nwant: %q", data, want)
+	}
+
+	bobPath := filepath.Join(
+		cfg.OutputRoot, DefaultSSHDirectory, "bob", authorizedUsersFilename)
+	bobData, err := os.ReadFile(bobPath)
+	if err != nil {
+		t.Fatalf("reading bob's authorized_users: %v", err)
+	}
+	if string(bobData) != "root\n" {
+		t.Errorf("bob's authorized_users: got %q, want %q", bobData, "root\n")
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat authorized_users: %v", err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Errorf("authorized_users mode: got %o, want 600", info.Mode().Perm())
+	}
+}
+
 func TestWriterHandlesBootstrapSample(t *testing.T) {
 	data, err := os.ReadFile("../testdata/boot_config.json")
 	if err != nil {
@@ -172,7 +234,7 @@ func TestWriterHandlesBootstrapSample(t *testing.T) {
 	}{
 		{account: "alice", prefix: `environment="name1=value1" ssh-ed25519 `, suffix: " alice@arista.com"},
 		{account: "bob", prefix: `environment="name2=value2" ssh-ed25519 `, suffix: " bob@arista.com"},
-		{account: "gnetch", prefix: "ssh-rsa "},
+		{account: "charlie", prefix: "ssh-rsa "},
 	}
 	for _, tt := range tests {
 		path := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, tt.account, "authorized_keys")
@@ -185,6 +247,23 @@ func TestWriterHandlesBootstrapSample(t *testing.T) {
 		if !strings.HasPrefix(line, tt.prefix) || !strings.HasSuffix(line, tt.suffix) {
 			t.Errorf("%s's authorized key has unexpected format: %q", tt.account, line)
 		}
+	}
+	for _, account := range []string{"alice", "bob"} {
+		path := filepath.Join(
+			cfg.OutputRoot, DefaultSSHDirectory, account, authorizedUsersFilename)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("reading %s's authorized_users: %v", account, err)
+			continue
+		}
+		if want := "command=\"ls -l\" root\n"; string(data) != want {
+			t.Errorf("%s's authorized_users: got %q, want %q", account, data, want)
+		}
+	}
+	charliePath := filepath.Join(
+		cfg.OutputRoot, DefaultSSHDirectory, "charlie", authorizedUsersFilename)
+	if _, err := os.Stat(charliePath); !os.IsNotExist(err) {
+		t.Errorf("charlie should not have an authorized_users file, got error %v", err)
 	}
 }
 
@@ -204,11 +283,61 @@ func TestWriterCreatesEmptyAuthorizedKeys(t *testing.T) {
 	}
 }
 
+func TestWriterCreatesEmptyAuthorizedUsers(t *testing.T) {
+	cfg := testConfig(t)
+	raw := json.RawMessage(`{"users":[{"policies":[{"account":"alice",` +
+		`"authorized_principals":{}}]}]}`)
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+	path := filepath.Join(
+		cfg.OutputRoot, DefaultSSHDirectory, "alice", authorizedUsersFilename)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading authorized_users: %v", err)
+	}
+	if len(data) != 0 {
+		t.Errorf("authorized_users should be empty, got %q", data)
+	}
+}
+
 func TestWriterRejectsUnsafeAccount(t *testing.T) {
-	raw := json.RawMessage(`{"credentials":[{"credentials":[{"account":"../../root"}]}]}`)
-	err := (&Writer{}).Write(testConfig(t), "credentials", raw)
-	if err == nil || !strings.Contains(err.Error(), "invalid account name") {
-		t.Fatalf("Write error: got %v, want invalid account error", err)
+	tests := []json.RawMessage{
+		json.RawMessage(`{"credentials":[{"credentials":[{"account":"../../root"}]}]}`),
+		json.RawMessage(`{"users":[{"policies":[{"account":"../../root"}]}]}`),
+	}
+	for _, raw := range tests {
+		err := (&Writer{}).Write(testConfig(t), "credentials", raw)
+		if err == nil || !strings.Contains(err.Error(), "invalid account name") {
+			t.Fatalf("Write error: got %v, want invalid account error", err)
+		}
+	}
+}
+
+func TestWriterRejectsUnsafeAuthorizedUser(t *testing.T) {
+	users := []string{"", "#comment", "root user", "root\noperator"}
+	for _, user := range users {
+		t.Run(user, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"users": []any{map[string]any{
+					"policies": []any{map[string]any{
+						"account": "alice",
+						"authorized_principals": map[string]any{
+							"authorized_principals": []any{map[string]any{
+								"authorized_user": user,
+							}},
+						},
+					}},
+				}},
+			})
+			if err != nil {
+				t.Fatalf("marshalling input: %v", err)
+			}
+			err = (&Writer{}).Write(testConfig(t), "credentials", json.RawMessage(raw))
+			if err == nil || !strings.Contains(err.Error(), "invalid authorized user") {
+				t.Fatalf("Write error: got %v, want invalid authorized user error", err)
+			}
+		})
 	}
 }
 

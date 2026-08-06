@@ -11,27 +11,35 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"configwriter/writer"
 )
 
 // DefaultSSHDirectory is the SONiC-owned base directory for SSH credentials.
-// Each account gets its own <account>/authorized_keys file below this path.
+// Each account gets its own authorized_keys and authorized_users files
+// below this path.
 const DefaultSSHDirectory = "/etc/sonic/ssh"
+
+const (
+	authorizedKeysFilename  = "authorized_keys"
+	authorizedUsersFilename = "authorized_users"
+)
 
 func init() {
 	writer.RegisterWriter("credentials", &Writer{})
 }
 
 // Writer converts the Credentialz portion of a Bootz response into OpenSSH
-// authorized_keys files.
+// authorized_keys and authorized_users files.
 type Writer struct{}
 
-// The two nested credentials fields mirror bootz.Credentials, which contains
-// batches of credentialz.AuthorizedKeysRequest messages, each of which contains
-// a batch of account credentials.
+// The nested slices mirror bootz.Credentials, which contains batches of
+// Credentialz request messages, each of which contains a batch of credentials
+// or user policies.
 type credentialsSection struct {
-	Credentials []authorizedKeysRequest `json:"credentials"`
+	Credentials []authorizedKeysRequest  `json:"credentials"`
+	Users       []authorizedUsersRequest `json:"users"`
 }
 
 type authorizedKeysRequest struct {
@@ -50,6 +58,24 @@ type authorizedKey struct {
 	Description   string   `json:"description"`
 }
 
+type authorizedUsersRequest struct {
+	Policies []userPolicy `json:"policies"`
+}
+
+type userPolicy struct {
+	Account         string          `json:"account"`
+	AuthorizedUsers authorizedUsers `json:"authorized_principals"`
+}
+
+type authorizedUsers struct {
+	AuthorizedUsers []sshAuthorizedUser `json:"authorized_principals"`
+}
+
+type sshAuthorizedUser struct {
+	AuthorizedUser string   `json:"authorized_user"`
+	Options        []option `json:"options"`
+}
+
 type option struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -61,9 +87,9 @@ type optionSpec struct {
 	hasValue bool
 }
 
-// Credentialz uses enum names while authorized_keys expects OpenSSH option
-// names. Keeping the value requirement here also prevents emitting malformed
-// flag options such as restrict="value".
+// Credentialz uses enum names while OpenSSH authorization files expect OpenSSH
+// option names. Keeping the value requirement here also prevents emitting
+// malformed flag options such as restrict="value".
 var standardOptions = map[string]optionSpec{
 	"STANDARD_OPTION_AGENT_FORWARDING":    {name: "agent-forwarding"},
 	"STANDARD_OPTION_CERT_AUTHORITY":      {name: "cert-authority"},
@@ -124,25 +150,52 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 				}
 				keyData = append(keyData, line)
 			}
-			if err := writeAuthorizedKeys(
-				cfg.OutputRoot, credential.Account, keyData); err != nil {
+			if err := writeSSHFile(cfg.OutputRoot, credential.Account,
+				authorizedKeysFilename, keyData); err != nil {
 				return fmt.Errorf("writing authorized keys for account %q: %w",
 					credential.Account, err)
+			}
+		}
+	}
+
+	// Each user policy represents one account and contains all of the SSH users
+	// that should be written for that account.
+	for requestIndex, request := range section.Users {
+		for policyIndex, policy := range request.Policies {
+			if err := validateAccount(policy.Account); err != nil {
+				return fmt.Errorf("users[%d].policies[%d]: %w",
+					requestIndex, policyIndex, err)
+			}
+			userData := make([]string, 0,
+				len(policy.AuthorizedUsers.AuthorizedUsers))
+			for userIndex, user := range policy.AuthorizedUsers.AuthorizedUsers {
+				line, err := formatAuthorizedUser(user)
+				if err != nil {
+					return fmt.Errorf(
+						"users[%d].policies[%d].authorized_principals.authorized_principals[%d]: %w",
+						requestIndex, policyIndex, userIndex, err)
+				}
+				userData = append(userData, line)
+			}
+			if err := writeSSHFile(cfg.OutputRoot, policy.Account,
+				authorizedUsersFilename, userData); err != nil {
+				return fmt.Errorf("writing authorized users for account %q: %w",
+					policy.Account, err)
 			}
 		}
 	}
 	return nil
 }
 
-func writeAuthorizedKeys(root, account string, lines []string) error {
+func writeSSHFile(root, account, filename string, lines []string) error {
 	contents := []byte(strings.Join(lines, "\n"))
-	// End non-empty files with a newline, as expected for a line-oriented
-	// authorized_keys file and to keep later manual appends on a separate line.
+	// End non-empty files with a newline, as expected for line-oriented OpenSSH
+	// files and to keep later manual appends on a separate line.
 	if len(contents) > 0 {
 		contents = append(contents, '\n')
 	}
 
-	path := filepath.Join(root, DefaultSSHDirectory, account, "authorized_keys")
+	path := filepath.Join(root, DefaultSSHDirectory, account, filename)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -157,7 +210,7 @@ func writeAuthorizedKeys(root, account string, lines []string) error {
 	// chmod-before-write would still let a process that already had that inode
 	// open observe the new contents. CreateTemp uses mode 0600, and keeping the
 	// temporary file in the same directory makes Rename an atomic replacement.
-	tempFile, err := os.CreateTemp(dir, ".authorized_keys-*")
+	tempFile, err := os.CreateTemp(dir, "."+filename+"-*")
 	if err != nil {
 		return err
 	}
@@ -204,13 +257,9 @@ func formatAuthorizedKey(key authorizedKey) (string, error) {
 		return "", err
 	}
 
-	var formattedOptions []string
-	for _, opt := range key.Options {
-		formatted, err := formatOption(opt)
-		if err != nil {
-			return "", err
-		}
-		formattedOptions = append(formattedOptions, formatted)
+	formattedOptions, err := formatOptions(key.Options)
+	if err != nil {
+		return "", err
 	}
 
 	var fields []string
@@ -227,6 +276,38 @@ func formatAuthorizedKey(key authorizedKey) (string, error) {
 		fields = append(fields, key.Description)
 	}
 	return strings.Join(fields, " "), nil
+}
+
+func formatAuthorizedUser(user sshAuthorizedUser) (string, error) {
+	if err := validateAuthorizedUser(user.AuthorizedUser); err != nil {
+		return "", err
+	}
+	formattedOptions, err := formatOptions(user.Options)
+	if err != nil {
+		return "", err
+	}
+
+	// OpenSSH permits the same comma-separated authorization options before a
+	// user that it permits before a public key.
+	if len(formattedOptions) == 0 {
+		return user.AuthorizedUser, nil
+	}
+	return strings.Join(formattedOptions, ",") + " " + user.AuthorizedUser, nil
+}
+
+func validateAuthorizedUser(user string) error {
+	// An authorized user is one whitespace-delimited token in the OpenSSH file.
+	// Reject whitespace and controls so one value cannot add a comment, option,
+	// or a second user line. A leading '#' would turn the line into a comment.
+	if user == "" || strings.HasPrefix(user, "#") {
+		return fmt.Errorf("invalid authorized user %q", user)
+	}
+	for _, r := range user {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf("invalid authorized user %q", user)
+		}
+	}
+	return nil
 }
 
 func validateAndEncodeAuthorizedKey(encoded, algorithm string) (string, error) {
@@ -272,6 +353,18 @@ func validateKeyAlgorithm(key []byte, want string) error {
 	return nil
 }
 
+func formatOptions(options []option) ([]string, error) {
+	formattedOptions := make([]string, 0, len(options))
+	for _, opt := range options {
+		formatted, err := formatOption(opt)
+		if err != nil {
+			return nil, err
+		}
+		formattedOptions = append(formattedOptions, formatted)
+	}
+	return formattedOptions, nil
+}
+
 func formatOption(opt option) (string, error) {
 	// Option.id and Option.name are a protobuf oneof. Accepting both would make
 	// it ambiguous whether the standard or custom spelling should win.
@@ -307,8 +400,8 @@ func formatOption(opt option) (string, error) {
 	if hasInvalidText(opt.Value) {
 		return "", fmt.Errorf("SSH option %q contains a newline or NUL byte", spec.name)
 	}
-	// Option values are double-quoted in authorized_keys. Escape the two
-	// characters that can otherwise terminate or alter the quoted value.
+	// Option values are double-quoted in OpenSSH authorization files. Escape the
+	// two characters that can otherwise terminate or alter the quoted value.
 	value := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(opt.Value)
 	return fmt.Sprintf(`%s="%s"`, spec.name, value), nil
 }
@@ -317,9 +410,9 @@ func validOptionName(name string) bool {
 	if name == "" {
 		return false
 	}
-	// Spaces, commas, equals signs, and quotes are authorized_keys syntax. Limit
-	// custom names to the token characters OpenSSH option names use so a name
-	// cannot add another option or change the remainder of the key line.
+	// Spaces, commas, equals signs, and quotes are OpenSSH authorization syntax.
+	// Limit custom names to the token characters OpenSSH option names use so a
+	// name cannot add another option or change the remainder of the line.
 	for _, r := range name {
 		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
 			(r < '0' || r > '9') && r != '-' {
@@ -330,7 +423,8 @@ func validOptionName(name string) bool {
 }
 
 func hasInvalidText(value string) bool {
-	// authorized_keys is line-oriented: CR/LF could inject another entry. NUL is
-	// rejected because native parsers and tooling can treat it as end-of-string.
+	// OpenSSH authorization files are line-oriented: CR/LF could inject another
+	// entry. NUL is rejected because native parsers and tooling can treat it as
+	// end-of-string.
 	return strings.ContainsAny(value, "\r\n\x00")
 }

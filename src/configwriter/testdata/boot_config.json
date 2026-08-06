@@ -128,15 +128,15 @@
             "created_on": "2000000"
           },
           {
-            "account": "gnetch",
+            "account": "charlie",
             "authorized_keys": [
               {
-                "authorized_key": "QUFBQUIzTnphQzF5YzJFQUFBQURBUUFCQUFBQ0FRRDd3WUg1ZGJyMWpXR2VXeVFLSkJLRUNIMzg3VDNUVFBHS1dTclRhSkZ0NmRndTBSVU9nUlJoMXJMVnFPYlJIZlFsRk1lckVCMjRidXV3akljRE1ua3VRWHVicHhyS2p2L2xmbkp1NlFXS3NMakJ4U2NESUJhQUxwWk43RGxwZ3E3S2l5NlAzTllNZTVmNWFSUFQzMUR6UUNnWkJ5aUtHVTF5ZDJUdHBKd0FoZzdaeTcvbjFGWVRIYWkwZVBwUk13SW81ckhMSnlOdFdYWHBvVmdlWlE5c2RCNkM2YTQrZUFiN1hINlJMRjVWMTNXTElHSG4wY2owdmF5UHgyKzVRcDUvVllLb0JKaVZpZ3JPZkh5blkzbWtzOUVIS2lXcHN1SlkwRE84OHdZeG0zSVBUNm1IdnZqNzR1WW9tM2IvQmZPdFRLbFZ1dXd1YU8vUTRaRkQ0WFVWVWNiOWpFbUZmM3EvVy95V2xnZDBETjJVQzNVVmZ5UmhRZlQ1em9ndnpOeE5WRllhZVlYSTVaY2x2R2FIcWZRTHM2NEtGc20yOEdzYW81bUdMSUFZYzNIY2pJUTBRM081c1BvMzc4ekRLSzBYaGlGRS9ES3cyRjRvM3ozd1g5Mnl0cG01dkIrdFZPL1U5QlBvZXRlQVZwVmQ3SnR1UjdEaXpXcnllK3VWZkxMYW5NR25zRnR6dUNvcVlVNHJxNXNaa0pWblVKYllhRm1OcThxVmY0YUxPcEVoWEhjemFLODFmUUpOSkdyeGlidXRXSUJYVWxpbHNvaEFTbzh3MDRXaG1MWnlsU2t3U0NRSWVVVXZGWkFGQUVRQTNnZ2JTYzk3RmNXek5vQmFFeE43RTdVM1hpakZlQm1ELzBlcGNDMDI4VlJzT2FaU1hqc1FOenNTcjcwTUN3PT0=",
+                "authorized_key": "AAAAB3NzaC1yc2EBAgME",
                 "key_type": "KEY_TYPE_RSA_4096"
               }
             ],
-            "version": "20250212-191333.471938",
-            "created_on": "1739387613"
+            "version": "3.0",
+            "created_on": "3000000"
           }
         ]
       }
