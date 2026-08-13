@@ -78,6 +78,11 @@ cmd_boot() {
     local exit_code=$?
     check_status "$exit_code"
     log "bootz report command succeeded"
+
+    # Delete the bootz config, which is from SONiE, since we no longer need it
+    # in SONiC; this also signals to the systemd unit that it should not start
+    # up again.
+    rm -f "${BOOTZ_CONFIG}" || die "Failed to delete bootz config after reporting success to server."
 }
 
 cmd_provision() {
