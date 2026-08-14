@@ -309,47 +309,137 @@ make_str_opt() {
 }
 
 #######################################
-# Parse bootz-servers option value (DHCP option 143/136).
-# The value is a TLV sequence: each entry is a 2-byte big-endian URI
-# length followed by the URI bytes. dhclient writes it as an
-# octal-escaped quoted string in the lease file, e.g.:
-#   option bootz-servers "\000\023bootz://1.1.1.1:443\000\017bootz://2.2.2.2";
+# Takes a hex string encoding a DHCP string array and turns it into a list of
+# strings.
+#
+# The input is a hex string encoding the list of strings. Each entry contains:
+# - Two byte big endian encoded string length (L)
+# - (L) bytes long string value.
+#
+# Example:
+#   _hex_encoded_string_list_to_string_list "0003646F67000363617400046669736800056170706C65"
+#   should output "dog cat fish apple"
+#
 # Arguments:
-#   $1: Raw option value string from dhclient lease file (octal-escaped)
+#   $1: hex string
 # Returns:
-#   Space-separated list of URIs to stdout
+#   Prints space-separated list of decoded strings to stdout.
 #######################################
-parse_bootz_servers() {
-  local raw="$1"
-  local uris="" pos=0
-  local hex total
-  
-  # Convert the mixed escaped string into a clean hex string.
-  # hexdump produces lines of 2-character hex strings without spaces.
-  hex=$(printf '%b' "$raw" | hexdump -v -e '/1 "%02X"')
-  total=${#hex}
+_hex_encoded_string_list_to_string_list() {
+  local hex="$1"
+  local total="${#hex}"
+  local elems=()
+  local pos=0
 
-  while [[ $pos -lt $total ]]; do
-    [[ $((pos + 4)) -gt $total ]] && break
-    # Length is 2 bytes = 4 hex chars
-    local uri_len=$(( 16#${hex:$pos:4} ))
-    pos=$((pos + 4))
-
-    [[ $((pos + uri_len * 2)) -gt $total ]] && break
-    
-    # Extract the URI hex and convert to ASCII
-    local uri_hex="${hex:$pos:$((uri_len * 2))}"
-    local uri=""
-    if [[ -n "$uri_hex" ]]; then
-      uri=$(echo -n "$uri_hex" | sed 's/\(..\)/\\x\1/g')
-      uri=$(printf '%b' "$uri")
+  while (( pos < total )); do
+    if (( pos + 4 > total )); then
+      log "ERROR: ${FUNCNAME} unable to read a lenght from the buffer. pos=${pos} total=${total} buffer=${hex}"
+      return 1
     fi
-    uris="${uris:+$uris }$uri"
-    
-    pos=$((pos + uri_len * 2))
+
+    # Length is 2 bytes = 4 hex chars; decode 4 chars as a hex number, and
+    # advance pos
+    local cur_len="$(( 16#${hex:$pos:4} ))"
+    (( pos = pos + 4 ))
+
+    local cur_hexchars="$(( cur_len * 2 ))"
+
+    if (( (pos + cur_hexchars ) > total )); then
+      log "ERROR: ${FUNCNAME} read past the end of the input. pos=${pos} cur_len=${cur_len} total=${total} buffer=${hex}"
+      return 1
+    fi
+
+    # Extract the URI hex and convert to ASCII
+    local cur_hex="${hex:$pos:$cur_hexchars}"
+    local cur=""
+    if [[ -n "${cur_hex}" ]]; then
+      cur="$(echo -n "${cur_hex}" | sed 's/\(..\)/\\x\1/g')"
+      cur="$(printf '%b' "$cur")"
+    fi
+
+    # add the entry to our array...
+    elems+=("${cur}")
+
+    pos=$((pos + cur_hexchars))
   done
 
-  echo "$uris"
+  echo "${elems[*]}"
+}
+
+#######################################
+# Read through the lease file looking for bootz-servers line; then extract the
+# value of it as a hex string.
+#
+# The lease file can have bootz-servers in one of two formats: as a colon
+# separated series of non-zero padded hex bytes, like the following:
+#   option bootz-servers 0:13:62:6f:6f:74:7a:3a:2f:2f:31:2e:31:2e:31:2e:31:3a:34:34:33:0:f:62:6f:6f:74:7a:3a:2f:2f:32:2e:32:2e:32:2e:32;
+# ... Or as an octal encooded ascii string, like the following:
+#   option bootz-servers "\000\023bootz://1.1.1.1:443\000\017bootz://2.2.2.2";
+#
+# This function finds a line that looks like that and turns it in to a single
+# hex string, which is printted to stdout.
+#
+# Arguments:
+#   $1: Path to lease file to parse.
+# Returns:
+#   The bootz-servers value as a hex string.
+#######################################
+_extract_bootz_servers_hex_value() {
+  local leasefile="$1"
+  [[ -f "${leasefile}" ]] || return 1
+
+  local line;
+  line="$(awk '/bootz-servers/ { ret = $0 } END { print(ret); }' "${leasefile}")"
+  [[ -n "${line}" ]] || return
+
+  if grep -qE 'option +(dhcp6\.)?bootz-servers +[0-9a-zA-Z]' <<<"${line}"; then
+    echo >&2 "DEBUG: ${line} appears byte string encoded. attempting to normalize it."
+    line="${line##* }"
+    line="${line%;}"
+
+    local bytes=()
+    IFS=: read -r -a bytes <<<"${line}"
+
+    # Convert the bytes to decimal from unpadded hex, in place.
+    local i
+    for i in "${!bytes[@]}"; do
+      bytes[$i]=$(( 16#${bytes[$i]} ))
+    done
+
+    # Now print as a 0 padded byte string
+    printf '%02X' "${bytes[@]}"
+  elif grep -qE 'option +(dhcp6\.)?bootz-servers +"' <<<"${line}"; then
+    echo >&2 "DEBUG: ${line} is quote encoded. attempting to hex dump it."
+    line="${line#*\"}"
+    line="${line%\"*}"
+    printf '%b' "${line}" | hexdump -v -e '/1 "%02x"'
+  else
+    echo >&2 "DEBUG: Could not recognize encoding of ${line}."
+    return 1
+  fi
+}
+
+extract_bootz_servers_from_lease() {
+  local leasefile="$1"
+
+  if [[ ! -f "${leasefile}" ]]; then
+    log "ERROR: ${leasefile} is not a file."
+    return 1
+  fi
+
+  local hex;
+  if ! hex="$(_extract_bootz_servers_hex_value "${leasefile}")"; then
+    log "ERROR: _extract_bootz_servers_hex_value ${leasefile} failed: $?"
+    return 1
+  fi
+
+  local decoded;
+  if ! decoded="$(_hex_encoded_string_list_to_string_list "${hex}")"; then
+    log "ERROR: _hex_encoded_string_list_to_string_list ${hex} failed: $?"
+    return 1
+  fi
+
+  echo "${decoded}"
 }
 
 #######################################
@@ -549,13 +639,12 @@ discover_dhcp() {
                      echo "DHCP_TFTP='$server'" >> "$lease_file"
                  fi
 
-                 local bootz_raw
-                 bootz_raw=$(grep "option bootz-servers" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
-                 if [[ -n "$bootz_raw" ]]; then
-                     local bootz_parsed
-                     bootz_parsed="$(parse_bootz_servers "$bootz_raw")"
-                     log "Found bootz-servers (IPv4): $bootz_parsed"
-                     echo "DHCP_BOOTZ_SERVERS='$bootz_parsed'" >> "$lease_file"
+                 local bootz_parsed;
+                 if bootz_parsed="$(extract_bootz_servers_from_lease "${lease_db}")"; then
+                   log "Found bootz-servers (IPv4): [${bootz_parsed}]"
+                   [[ -n "${bootz_parsed}" ]] && echo "DHCP_BOOTZ_SERVERS='${bootz_parsed}'" >> "${lease_file}"
+                 else
+                   log "extract_bootz_servers_from_lease failed: $?"
                  fi
 
                  # e.g.: option ntp-servers 10.90.20.189,10.88.21.180,10.41.194.20;
@@ -610,7 +699,7 @@ option dhcp6.bootfile-url code 59 = string;
 option dhcp6.user-class code 15 = string;
 option dhcp6.name-servers code 23 = array of ip6-address;
 option dhcp6.domain-search code 24 = domain-list;
-option dhcp6.bootz-servers code 136 = text;
+option dhcp6.bootz-servers code 136 = string;
 option dhcp6.sntp-servers code 31 = array of ip6-address;
 
 request dhcp6.name-servers, dhcp6.domain-search, dhcp6.bootfile-url, dhcp6.ia-na, dhcp6.bootz-servers, dhcp6.sntp-servers;
@@ -673,13 +762,12 @@ EOF
                      echo "DHCP_TFTP='$server'" >> "$lease_file"
                  fi
 
-                 local bootz6_raw=""
-                 bootz6_raw=$(grep -i "bootz-servers" "$lease_db" | tail -n 1 | awk -F'"' '{print $2}')
-                 if [[ -n "$bootz6_raw" ]]; then
-                     local bootz6_parsed
-                     bootz6_parsed="$(parse_bootz_servers "$bootz6_raw")"
-                     log "Found bootz-servers (IPv6): $bootz6_parsed"
-                     echo "DHCP_BOOTZ_SERVERS='$bootz6_parsed'" >> "$lease_file"
+                 local bootz6_parsed;
+                 if bootz6_parsed="$(extract_bootz_servers_from_lease "${lease_db}")"; then
+                   log "Found bootz-servers (IPv6): [${bootz6_parsed}]"
+                   [[ -n "${bootz6_parsed}" ]] && echo "DHCP_BOOTZ_SERVERS='${bootz6_parsed}'" >> "${lease_file}"
+                 else
+                   log "extract_bootz_servers_from_lease failed: $?"
                  fi
 
                  # e.g.: option dhcp6.sntp-servers 2001:db8::1,2001:db8::2;
