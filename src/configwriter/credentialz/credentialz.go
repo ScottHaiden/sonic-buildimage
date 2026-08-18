@@ -14,6 +14,8 @@ import (
 	"unicode"
 
 	"configwriter/writer"
+
+	credentialzpb "github.com/openconfig/gnsi/credentialz"
 )
 
 // DefaultSSHDirectory is the SONiC-owned base directory for SSH credentials.
@@ -52,10 +54,10 @@ type accountCredentials struct {
 }
 
 type authorizedKey struct {
-	AuthorizedKey string   `json:"authorized_key"`
-	Options       []option `json:"options"`
-	KeyType       string   `json:"key_type"`
-	Description   string   `json:"description"`
+	AuthorizedKey string                `json:"authorized_key"`
+	Options       []option              `json:"options"`
+	KeyType       credentialzpb.KeyType `json:"key_type"`
+	Description   string                `json:"description"`
 }
 
 type authorizedUsersRequest struct {
@@ -118,12 +120,12 @@ var standardOptions = map[string]optionSpec{
 // The key type is metadata separate from the SSH key blob. Translate it to the
 // algorithm token required at the start of an authorized_keys entry. Both RSA
 // sizes use the same SSH wire algorithm name; the size is encoded in the blob.
-var keyAlgorithms = map[string]string{
-	"KEY_TYPE_ECDSA_P_256": "ecdsa-sha2-nistp256",
-	"KEY_TYPE_ECDSA_P_521": "ecdsa-sha2-nistp521",
-	"KEY_TYPE_ED25519":     "ssh-ed25519",
-	"KEY_TYPE_RSA_2048":    "ssh-rsa",
-	"KEY_TYPE_RSA_4096":    "ssh-rsa",
+var keyAlgorithms = map[credentialzpb.KeyType]string{
+	credentialzpb.KeyType_KEY_TYPE_ECDSA_P_256: "ecdsa-sha2-nistp256",
+	credentialzpb.KeyType_KEY_TYPE_ECDSA_P_521: "ecdsa-sha2-nistp521",
+	credentialzpb.KeyType_KEY_TYPE_ED25519:     "ssh-ed25519",
+	credentialzpb.KeyType_KEY_TYPE_RSA_2048:    "ssh-rsa",
+	credentialzpb.KeyType_KEY_TYPE_RSA_4096:    "ssh-rsa",
 }
 
 func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error {
@@ -249,7 +251,7 @@ func validateAccount(account string) error {
 func formatAuthorizedKey(key authorizedKey) (string, error) {
 	algorithm, ok := keyAlgorithms[key.KeyType]
 	if !ok {
-		return "", fmt.Errorf("unsupported key type %q", key.KeyType)
+		return "", fmt.Errorf("unsupported key type %v", key.KeyType)
 	}
 
 	encoded, err := validateAndEncodeAuthorizedKey(key.AuthorizedKey, algorithm)

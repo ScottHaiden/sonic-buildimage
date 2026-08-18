@@ -10,10 +10,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"configwriter/writer"
+
+	credentialzpb "github.com/openconfig/gnsi/credentialz"
 )
 
 func testKey(algorithm string) string {
@@ -35,6 +38,10 @@ func TestWriterRegistered(t *testing.T) {
 	}
 }
 
+func jsonConcatKeyType(kt credentialzpb.KeyType) string {
+	return strconv.Itoa(int(kt))
+}
+
 func TestWriterWritesAuthorizedKeys(t *testing.T) {
 	cfg := testConfig(t)
 	ed25519Key := testKey("ssh-ed25519")
@@ -49,14 +56,14 @@ func TestWriterWritesAuthorizedKeys(t *testing.T) {
 						{"id": "STANDARD_OPTION_ENVIRONMENT", "value": "name=value"},
 						{"id": "STANDARD_OPTION_RESTRICT"}
 					],
-					"key_type": "KEY_TYPE_ED25519",
+					"key_type": ` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519) + `,
 					"description": "alice@example.com"
 				}]
 			}, {
 				"account": "bob",
 				"authorized_keys": [{
 					"authorized_key": "` + rsaKey + `",
-					"key_type": "KEY_TYPE_RSA_4096"
+					"key_type": ` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_RSA_4096) + `
 				}]
 			}]
 		}]
@@ -122,7 +129,7 @@ func TestWriterAtomicallyReplacesInsecureAuthorizedKeys(t *testing.T) {
 	key := testKey("ssh-ed25519")
 	raw := json.RawMessage(`{"credentials":[{"credentials":[{"account":"alice",` +
 		`"authorized_keys":[{"authorized_key":"` + key + `",` +
-		`"key_type":"KEY_TYPE_ED25519"}]}]}]}`)
+		`"key_type":` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519) + `}]}]}]}`)
 	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
@@ -352,17 +359,17 @@ func TestWriterRejectsInvalidKey(t *testing.T) {
 	tests := []struct {
 		name    string
 		key     string
-		keyType string
+		keyType credentialzpb.KeyType
 		want    string
 	}{
-		{name: "base64", key: "not-base64!", keyType: "KEY_TYPE_ED25519", want: "decoding authorized key"},
-		{name: "type", key: testKey("ssh-rsa"), keyType: "KEY_TYPE_UNSPECIFIED", want: "unsupported key type"},
-		{name: "mismatch", key: testKey("ssh-rsa"), keyType: "KEY_TYPE_ED25519", want: "does not match key type"},
+		{name: "base64", key: "not-base64!", keyType: credentialzpb.KeyType_KEY_TYPE_ED25519, want: "decoding authorized key"},
+		{name: "type", key: testKey("ssh-rsa"), keyType: credentialzpb.KeyType_KEY_TYPE_UNSPECIFIED, want: "unsupported key type"},
+		{name: "mismatch", key: testKey("ssh-rsa"), keyType: credentialzpb.KeyType_KEY_TYPE_ED25519, want: "does not match key type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			raw := json.RawMessage(`{"credentials":[{"credentials":[{"account":"alice","authorized_keys":[{` +
-				`"authorized_key":"` + tt.key + `","key_type":"` + tt.keyType + `"}]}]}]}`)
+				`"authorized_key":"` + tt.key + `","key_type":` + jsonConcatKeyType(tt.keyType) + `}]}]}]}`)
 			err := (&Writer{}).Write(testConfig(t), "credentials", raw)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Write error: got %v, want containing %q", err, tt.want)
@@ -374,7 +381,7 @@ func TestWriterRejectsInvalidKey(t *testing.T) {
 func TestWriterRejectsUnsafeDescription(t *testing.T) {
 	key := testKey("ssh-ed25519")
 	raw := json.RawMessage(`{"credentials":[{"credentials":[{"account":"alice","authorized_keys":[{` +
-		`"authorized_key":"` + key + `","key_type":"KEY_TYPE_ED25519",` +
+		`"authorized_key":"` + key + `","key_type":` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519) + `,` +
 		`"description":"first line\nssh-rsa injected"}]}]}]}`)
 	err := (&Writer{}).Write(testConfig(t), "credentials", raw)
 	if err == nil || !strings.Contains(err.Error(), "description") {
