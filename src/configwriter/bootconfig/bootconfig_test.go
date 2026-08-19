@@ -15,7 +15,10 @@ import (
 
 func TestWriter(t *testing.T) {
 	dir := t.TempDir()
-	cfg := &writer.Config{OutputRoot: dir}
+	cfg := &writer.Config{
+		OutputRoot:     dir,
+		BootConfigRoot: "/host/boot_config/",
+	}
 
 	fields := map[string]string{
 		"vendor_config": base64.StdEncoding.EncodeToString(
@@ -43,7 +46,7 @@ func TestWriter(t *testing.T) {
 		{"oc_config", `{"system":{"hostname":"bar"}}`},
 	}
 	for _, tt := range tests {
-		path := filepath.Join(dir, "boot_config", tt.file)
+		path := filepath.Join(dir, "/host/boot_config/", tt.file)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("reading %s: %v", tt.file, err)

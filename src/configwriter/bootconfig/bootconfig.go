@@ -19,13 +19,13 @@ func init() {
 
 type Writer struct{}
 
-func (w *Writer) Write(cfg *writer.Config, name string, data json.RawMessage) error {
+func (w *Writer) Write(cfg *writer.Config, _name string, data json.RawMessage) error {
 	var fields map[string]string
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
 
-	dir := filepath.Join(cfg.OutputRoot, name)
+	dir := filepath.Join(cfg.OutputRoot, cfg.BootConfigRoot)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}

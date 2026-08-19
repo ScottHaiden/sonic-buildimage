@@ -1,8 +1,9 @@
 [Unit]
 Description=BootZ Bootstrap Service
 ConditionPathExists=/host/bootz_config.json
-After=network-online.target rc-local.service
+After=network-online.target rc-local.service sonic.target ssh.service
 Wants=network-online.target
+Requires=sonic.target ssh.service
 
 [Service]
 Type=oneshot
@@ -11,4 +12,4 @@ StandardOutput=journal+console
 StandardError=journal+console
 
 [Install]
-WantedBy=sonic.target
+WantedBy=multi-user.target

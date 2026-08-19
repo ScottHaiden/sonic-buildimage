@@ -18,11 +18,6 @@ import (
 	credentialzpb "github.com/openconfig/gnsi/credentialz"
 )
 
-// DefaultSSHDirectory is the SONiC-owned base directory for SSH credentials.
-// Each account gets its own authorized_keys and authorized_users files
-// below this path.
-const DefaultSSHDirectory = "/etc/sonic/ssh"
-
 const (
 	authorizedKeysFilename  = "authorized_keys"
 	authorizedUsersFilename = "authorized_users"
@@ -136,6 +131,7 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 
 	// Each credential entry represents one account and contains all of the SSH
 	// keys that should be written for that account.
+	rootPath := filepath.Join(cfg.OutputRoot, cfg.SSHKeyRoot)
 	for requestIndex, request := range section.Credentials {
 		for credentialIndex, credential := range request.Credentials {
 			if err := validateAccount(credential.Account); err != nil {
@@ -152,7 +148,7 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 				}
 				keyData = append(keyData, line)
 			}
-			if err := writeSSHFile(cfg.OutputRoot, credential.Account,
+			if err := writeSSHFile(rootPath, credential.Account,
 				authorizedKeysFilename, keyData); err != nil {
 				return fmt.Errorf("writing authorized keys for account %q: %w",
 					credential.Account, err)
@@ -179,7 +175,7 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 				}
 				userData = append(userData, line)
 			}
-			if err := writeSSHFile(cfg.OutputRoot, policy.Account,
+			if err := writeSSHFile(rootPath, policy.Account,
 				authorizedUsersFilename, userData); err != nil {
 				return fmt.Errorf("writing authorized users for account %q: %w",
 					policy.Account, err)
@@ -189,7 +185,7 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 	return nil
 }
 
-func writeSSHFile(root, account, filename string, lines []string) error {
+func writeSSHFile(basePath, account, filename string, lines []string) error {
 	contents := []byte(strings.Join(lines, "\n"))
 	// End non-empty files with a newline, as expected for line-oriented OpenSSH
 	// files and to keep later manual appends on a separate line.
@@ -197,7 +193,7 @@ func writeSSHFile(root, account, filename string, lines []string) error {
 		contents = append(contents, '\n')
 	}
 
-	path := filepath.Join(root, DefaultSSHDirectory, account, filename)
+	path := filepath.Join(basePath, account, filename)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

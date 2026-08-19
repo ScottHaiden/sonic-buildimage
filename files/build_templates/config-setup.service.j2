@@ -5,6 +5,10 @@ After=database.service
 After=config-topology.service
 Requires=config-topology.service
 Requires=database.service
+{% if IMAGE_TYPE != 'recovery' -%}
+After=configwriter.service
+Requires=configwriter.service
+{% endif -%}
 {% if sonic_asic_platform == 'mellanox' -%}
 Requires=hw-management.service
 After=hw-management.service

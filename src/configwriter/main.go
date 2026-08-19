@@ -25,6 +25,10 @@ func main() {
 		"path to SONiC config_db.json")
 	outputRoot := flag.String("output-root", ".",
 		"root prefix for all output paths, mainly for testing")
+	bootConfigRoot := flag.String("boot-config-root", "/host/boot_config/",
+		"prefix relative to --output-root to store boot configs (vendor config, etc)")
+	sshKeyRoot := flag.String("ssh-key-root", "/etc/sonic/ssh/",
+		"prefix relative to --output-root to store SSH pubkeys and authorized user files.")
 	flag.Parse()
 
 	if *inputFile == "" {
@@ -75,8 +79,10 @@ func main() {
 	}
 
 	cfg := &writer.Config{
-		OutputRoot:    *outputRoot,
-		ArtifactPaths: artifactPaths,
+		OutputRoot:     *outputRoot,
+		ArtifactPaths:  artifactPaths,
+		BootConfigRoot: *bootConfigRoot,
+		SSHKeyRoot:     *sshKeyRoot,
 	}
 
 	for name, raw := range sections {

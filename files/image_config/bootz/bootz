@@ -6,8 +6,19 @@ readonly BOOTZ_CONFIG="/host/bootz_config.json"
 readonly BOOTZ_CONFIG_TMP="/tmp/bootz_config.json"
 readonly BOOTZ_CLIENT="/usr/bin/bootz-client"
 
+die() {
+    echo >&2 "$*"
+    exit 1
+}
+
 log() {
     echo "bootz: $*"
+}
+
+log_and_run() {
+  local cmd=("$@")
+  log "running command [${cmd[*]}]"
+  "${cmd[@]}"
 }
 
 usage() {
@@ -40,15 +51,6 @@ ntp_addr_args() {
     done < <(jq -r '.NTP_SERVER // {} | keys[]' "$cfg")
 }
 
-# Move the downloaded config to /host/old_config so that a subsequent SONiC boot can use it
-# for config reload. We need to save the file in /host/ as everything else is ephemeral
-save_config() {
-    mkdir -p /host/old_config
-    if [[ -f /tmp/sonic-config.json ]]; then
-        cp /tmp/sonic-config.json /host/old_config/
-    fi
-}
-
 # Check if bootz client exited with success (0)
 # Return bootz-client exit code otherwise
 check_status() {
@@ -73,8 +75,7 @@ cmd_boot() {
     bootz_addr_args bootz_args
     ntp_addr_args ntp_args
 
-    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report"
-    "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report
+    log_and_run "${BOOTZ_CLIENT}" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "complete:Booted successfully"
     local exit_code=$?
     check_status "$exit_code"
     log "bootz report command succeeded"
@@ -94,12 +95,10 @@ cmd_provision() {
     bootz_addr_args bootz_args "$BOOTZ_CONFIG_TMP"
     ntp_addr_args ntp_args "$BOOTZ_CONFIG_TMP"
 
-    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --config-db /tmp/sonic-config.json --mode provision"
-    "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --config-db /tmp/sonic-config.json --mode provision
+    log_and_run "${BOOTZ_CLIENT}" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode provision
     local exit_code=$?
     check_status "$exit_code"
     log "bootz provision command succeeded"
-    save_config
 }
 
 cmd_shut() {
@@ -110,8 +109,7 @@ cmd_shut() {
     local -a bootz_args ntp_args
     bootz_addr_args bootz_args
     ntp_addr_args ntp_args
-    log "starting bootz-client --verbose ${bootz_args[*]} ${ntp_args[*]} --mode report --report-message \"Shutting down\" --report-status info"
-    "$BOOTZ_CLIENT" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "Shutting down" --report-status info
+    log_and_run "${BOOTZ_CLIENT}" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode report --report-message "info:Shutting down"
     local exit_code=$?
     check_status "$exit_code"
     log "bootz report shut command succeeded"

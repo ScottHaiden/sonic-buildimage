@@ -8,8 +8,10 @@ import (
 )
 
 type Config struct {
-	OutputRoot    string
-	ArtifactPaths ArtifactPaths
+	OutputRoot     string
+	ArtifactPaths  ArtifactPaths
+	BootConfigRoot string
+	SSHKeyRoot     string
 }
 
 type ArtifactPaths struct {
@@ -21,11 +23,11 @@ type ArtifactPaths struct {
 }
 
 var DefaultArtifactPaths = ArtifactPaths{
-	CACert:      "/keys/ca_cert.crt",
-	ServerCert:  "/keys/server_cert.crt",
-	ServerKey:   "/keys/server_key.key",
-	AuthzPolicy: "/keys/authorization_policy.json",
-	PathzPolicy: "/keys/pathz_policy.pb.txt",
+	CACert:      "/etc/sonic/keys/ca_crt.pem",
+	ServerCert:  "/etc/sonic/keys/server_cert.crt",
+	ServerKey:   "/etc/sonic/keys/server_key.key",
+	AuthzPolicy: "/etc/sonic/keys/authorization_policy.json",
+	PathzPolicy: "/etc/sonic/keys/pathz_policy.pb.txt",
 }
 
 func ParseArtifactPaths(data json.RawMessage) ArtifactPaths {

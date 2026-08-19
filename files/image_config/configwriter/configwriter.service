@@ -1,7 +1,7 @@
 [Unit]
 Description=Config Writer Service
-After=config-setup.service
 Before=gnmi.service
+ConditionPathExists=/host/bootz/bootstrap-data-response.json
 
 [Service]
 Type=oneshot

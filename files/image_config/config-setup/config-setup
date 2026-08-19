@@ -42,6 +42,7 @@ CONFIG_SETUP_PRE_MIGRATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_pre_migration
 CONFIG_SETUP_POST_MIGRATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_post_migration
 CONFIG_SETUP_INITIALIZATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_initialization
 CONFIG_SETUP_CONF=/etc/config-setup/config-setup.conf
+EXTRA_CONFIG_JSON=/host/boot_config/vendor_config
 
 TACACS_JSON_BACKUP=tacacs.json
 
@@ -298,7 +299,7 @@ generate_config()
                 jq 'with_entries(select([.key] | inside($tables)))' --argjson tables "$KEEP_BASIC_TABLES" ${DEST_FILE} > ${TMP_FILE}
             fi
             # Create factory default
-            sonic-cfggen -H -k ${HW_KEY} --preset ${DEFAULT_PRESET}  > ${DEST_FILE}
+            sonic-cfggen -H -k ${HW_KEY} --preset ${DEFAULT_PRESET} > ${DEST_FILE}
             rv=$?
             if [ $rv -ne 0 ]; then
                 rm -f ${TMP_FILE}
@@ -324,6 +325,29 @@ generate_config()
     return 0
 }
 
+# Merge $extra_config in to $db, iff it exists.
+# Args:
+#   $1 - db: db into which to merge the extra config.
+#   $2 - extra_config: Extra config to merge in, if it exists.
+try_merge_config_if_exists() {
+  local db="$1"
+  local extra_config="$2"
+
+  # if the extra config doesn't exist, noop.
+  [[ ! -f "${extra_config}" ]] && return
+
+  # If creating a tempdir fails, things are messed up, so just bail.
+  local temp; temp="$(mktemp -t temp-sonic-config.XXXXXX)" || return
+
+  if sonic-cfggen -j "${db}" -j "${extra_config}" --print-data >"${temp}"; then
+    mv -f "${temp}" "${db}" || return 1
+    return 0
+  fi
+
+  rm -f "${temp}"
+  return 1
+}
+
 # Create SONiC configuration for first time bootup
 #  - If minigraph.xml is available, use it to generate configuration
 #  - If ZTP is enabled and no minigraph, ZTP configuration is created
@@ -346,6 +370,9 @@ do_config_initialization()
     if ! ztp_is_enabled ; then
         echo "No configuration detected, generating factory default configuration..."
         generate_config factory ${CONFIG_DB_JSON}
+        try_merge_config_if_exists "${CONFIG_DB_JSON}" "${EXTRA_CONFIG_JSON}" || {
+          echo >&2 "Failed to merge ${EXTRA_CONFIG_JSON} into ${CONFIG_DB_JSON}; continuing without merging it."
+        }
         reload_configdb ${CONFIG_DB_JSON}
     fi
 

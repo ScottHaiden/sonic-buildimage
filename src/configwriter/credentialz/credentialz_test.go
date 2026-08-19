@@ -19,6 +19,10 @@ import (
 	credentialzpb "github.com/openconfig/gnsi/credentialz"
 )
 
+const (
+	defaultSSHDirectory string = "/etc/sonic/ssh"
+)
+
 func testKey(algorithm string) string {
 	key := make([]byte, 4, 4+len(algorithm)+4)
 	binary.BigEndian.PutUint32(key, uint32(len(algorithm)))
@@ -29,7 +33,10 @@ func testKey(algorithm string) string {
 
 func testConfig(t *testing.T) *writer.Config {
 	t.Helper()
-	return &writer.Config{OutputRoot: t.TempDir()}
+	return &writer.Config{
+		OutputRoot: t.TempDir(),
+		SSHKeyRoot: defaultSSHDirectory,
+	}
 }
 
 func TestWriterRegistered(t *testing.T) {
@@ -73,7 +80,7 @@ func TestWriterWritesAuthorizedKeys(t *testing.T) {
 		t.Fatalf("Write failed: %v", err)
 	}
 
-	path := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, "alice", "authorized_keys")
+	path := filepath.Join(cfg.OutputRoot, defaultSSHDirectory, "alice", "authorized_keys")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading authorized_keys: %v", err)
@@ -83,7 +90,7 @@ func TestWriterWritesAuthorizedKeys(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("authorized_keys:\n got: %q\nwant: %q", data, want)
 	}
-	bobPath := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, "bob", "authorized_keys")
+	bobPath := filepath.Join(cfg.OutputRoot, defaultSSHDirectory, "bob", "authorized_keys")
 	bobData, err := os.ReadFile(bobPath)
 	if err != nil {
 		t.Fatalf("reading bob's authorized_keys: %v", err)
@@ -110,7 +117,7 @@ func TestWriterWritesAuthorizedKeys(t *testing.T) {
 
 func TestWriterAtomicallyReplacesInsecureAuthorizedKeys(t *testing.T) {
 	cfg := testConfig(t)
-	path := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, "alice", "authorized_keys")
+	path := filepath.Join(cfg.OutputRoot, defaultSSHDirectory, "alice", "authorized_keys")
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatalf("creating SSH directory: %v", err)
 	}
@@ -191,7 +198,7 @@ func TestWriterWritesAuthorizedUsers(t *testing.T) {
 	}
 
 	path := filepath.Join(
-		cfg.OutputRoot, DefaultSSHDirectory, "alice", authorizedUsersFilename)
+		cfg.OutputRoot, defaultSSHDirectory, "alice", authorizedUsersFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading authorized_users: %v", err)
@@ -202,7 +209,7 @@ func TestWriterWritesAuthorizedUsers(t *testing.T) {
 	}
 
 	bobPath := filepath.Join(
-		cfg.OutputRoot, DefaultSSHDirectory, "bob", authorizedUsersFilename)
+		cfg.OutputRoot, defaultSSHDirectory, "bob", authorizedUsersFilename)
 	bobData, err := os.ReadFile(bobPath)
 	if err != nil {
 		t.Fatalf("reading bob's authorized_users: %v", err)
@@ -244,7 +251,7 @@ func TestWriterHandlesBootstrapSample(t *testing.T) {
 		{account: "charlie", prefix: "ssh-rsa "},
 	}
 	for _, tt := range tests {
-		path := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, tt.account, "authorized_keys")
+		path := filepath.Join(cfg.OutputRoot, defaultSSHDirectory, tt.account, "authorized_keys")
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("reading %s's authorized_keys: %v", tt.account, err)
@@ -257,7 +264,7 @@ func TestWriterHandlesBootstrapSample(t *testing.T) {
 	}
 	for _, account := range []string{"alice", "bob"} {
 		path := filepath.Join(
-			cfg.OutputRoot, DefaultSSHDirectory, account, authorizedUsersFilename)
+			cfg.OutputRoot, defaultSSHDirectory, account, authorizedUsersFilename)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("reading %s's authorized_users: %v", account, err)
@@ -268,7 +275,7 @@ func TestWriterHandlesBootstrapSample(t *testing.T) {
 		}
 	}
 	charliePath := filepath.Join(
-		cfg.OutputRoot, DefaultSSHDirectory, "charlie", authorizedUsersFilename)
+		cfg.OutputRoot, defaultSSHDirectory, "charlie", authorizedUsersFilename)
 	if _, err := os.Stat(charliePath); !os.IsNotExist(err) {
 		t.Errorf("charlie should not have an authorized_users file, got error %v", err)
 	}
@@ -280,7 +287,7 @@ func TestWriterCreatesEmptyAuthorizedKeys(t *testing.T) {
 	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
-	path := filepath.Join(cfg.OutputRoot, DefaultSSHDirectory, "alice", "authorized_keys")
+	path := filepath.Join(cfg.OutputRoot, defaultSSHDirectory, "alice", "authorized_keys")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading authorized_keys: %v", err)
@@ -298,7 +305,7 @@ func TestWriterCreatesEmptyAuthorizedUsers(t *testing.T) {
 		t.Fatalf("Write failed: %v", err)
 	}
 	path := filepath.Join(
-		cfg.OutputRoot, DefaultSSHDirectory, "alice", authorizedUsersFilename)
+		cfg.OutputRoot, defaultSSHDirectory, "alice", authorizedUsersFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading authorized_users: %v", err)
