@@ -6,4 +6,5 @@ export branch="$(git rev-parse --abbrev-ref HEAD)"
 export build_date="$(date -u)"
 export build_number="${BUILD_NUMBER:-0}"
 export built_by="$USER@$BUILD_HOSTNAME"
+export env_type=container
 j2 sonic_version.yml.j2 > $1

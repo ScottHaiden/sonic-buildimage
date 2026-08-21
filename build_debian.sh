@@ -846,23 +846,25 @@ if [ -n "${scapy_wheel:-}" ]; then
 fi
 
 ## Version file part 2
-export build_version="${SONIC_IMAGE_VERSION}"
-export debian_version="$(cat $FILESYSTEM_ROOT/etc/debian_version)"
-export kernel_version="${kversion}"
-export asic_type="${sonic_asic_platform}"
-export asic_subtype="${TARGET_MACHINE}"
-export commit_id="$(git rev-parse --short HEAD)"
-export branch="$(git rev-parse --abbrev-ref HEAD)"
-export release="$(if [ -f $FILESYSTEM_ROOT/etc/sonic/sonic_release ]; then cat $FILESYSTEM_ROOT/etc/sonic/sonic_release; fi)"
-export build_date="$(date -u)"
-export build_number="${BUILD_NUMBER:-0}"
-export built_by="$USER@$BUILD_HOSTNAME"
-export sonic_os_version="${SONIC_OS_VERSION}"
 # Render and validate before replacing the version file. A renderer failure
 # must stop the build instead of being hidden by a successful tee command.
 sonic_version_tmp=$(mktemp)
 trap_push 'rm -f "$sonic_version_tmp"'
-j2 files/build_templates/sonic_version.yml.j2 > "$sonic_version_tmp"
+env \
+  build_version="${SONIC_IMAGE_VERSION}" \
+  debian_version="$(cat $FILESYSTEM_ROOT/etc/debian_version)" \
+  kernel_version="${kversion}" \
+  asic_type="${sonic_asic_platform}" \
+  asic_subtype="${TARGET_MACHINE}" \
+  commit_id="$(git rev-parse --short HEAD)" \
+  branch="$(git rev-parse --abbrev-ref HEAD)" \
+  release="$(if [ -f $FILESYSTEM_ROOT/etc/sonic/sonic_release ]; then cat $FILESYSTEM_ROOT/etc/sonic/sonic_release; fi)" \
+  build_date="$(date -u)" \
+  build_number="${BUILD_NUMBER:-0}" \
+  built_by="$USER@$BUILD_HOSTNAME" \
+  sonic_os_version="${SONIC_OS_VERSION}" \
+  env_type="$(if [ "${IMAGE_TYPE}" = "sonie" ] || [ "${IMAGE_TYPE}" = "recovery" ]; then echo sonie; else echo sonic; fi)" \
+  j2 files/build_templates/sonic_version.yml.j2 > "$sonic_version_tmp"
 python3 scripts/validate_sonic_version.py \
     --secure-upgrade-mode "$SECURE_UPGRADE_MODE" "$sonic_version_tmp"
 sudo install -o root -g root -m 0644 "$sonic_version_tmp" \

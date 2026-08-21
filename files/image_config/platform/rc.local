@@ -44,13 +44,37 @@ fi
 
 FIRST_BOOT_FILE="${SONIC_IMAGE_DIR}/platform/firsttime"
 
-# Move sonic-environment to /etc/sonic
-SONIC_CONFIG_DIR="${SONIC_IMAGE_DIR}/sonic-config"
-SONIC_ENV_FILE=${SONIC_CONFIG_DIR}/sonic-environment
-if [ -d "${SONIC_CONFIG_DIR}" ] && [ -f "${SONIC_ENV_FILE}" ]; then
-    echo "moving file ${SONIC_ENV_FILE} to /etc/sonic" 1>&2
-    mv "${SONIC_ENV_FILE}" /etc/sonic
-fi
+#######################################
+# Generate sonic-environment if it does not exist already.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   Creates /etc/sonic/sonic-environment if it did not already exist
+#######################################
+try_create_sonic_environment() {
+  local sonic_env_file=/etc/sonic/sonic-environment
+  local sonic_yaml_file=/etc/sonic/sonic_version.yml
+  local sonic_env_template=/usr/share/sonic/templates/sonic-environment.j2
+
+  if [ -f "${sonic_env_file}" ]; then
+    echo >&2 "Info: ${sonic_env_file} already exists; not replacing it."
+    return 0
+  fi
+
+  if [ ! -f "${sonic_yaml_file}" ] || [ ! -f "${sonic_env_template}" ]; then
+    echo >&2 "Warning: ${sonic_yaml_file} and/or ${sonic_env_template} is missing: not generating environment."
+    return 1
+  fi
+
+  sonic-cfggen -H -y "${sonic_yaml_file}" -t "${sonic_env_template}" >"${sonic_env_file}" || {
+    echo >&2 "Warning: Failed to create default sonic env file."
+    return 1
+  }
+
+  return 0
+}
 
 #######################################
 # In case the unit is migrating from another NOS, save the logs.
@@ -375,6 +399,9 @@ copy_bmc_json()
 #   None
 #######################################
 generate_machine_conf_from_cmdline() {
+    # TODO(b/538703571): remove this when proper platform detection is finished
+    # importing. On these few known systems, create a machine.conf with known
+    # hard coded values.
     local x
     local platform=""
     for x in $(< /proc/cmdline); do
@@ -962,6 +989,12 @@ main() {
     extract_machine_conf
     # shellcheck source=/dev/null
     . /host/machine.conf
+
+    # Now that /host/machine.conf should exist, try_create_sonic_environment can
+    # create /etc/sonic/sonic-environment.
+    if ! try_create_sonic_environment; then
+      echo >&2 "Warning: try_create_sonic_environment failed, sonic-environment may not be created properly."
+    fi
 
     detect_and_mount_boot_partitions
     program_console_speed
