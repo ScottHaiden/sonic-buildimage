@@ -1,9 +1,9 @@
 [Unit]
 Description=BootZ Bootstrap Service
 ConditionPathExists=/host/bootz_config.json
-After=network-online.target rc-local.service sonic.target ssh.service
+After=network-online.target rc-local.service sonic.target ssh.service pmon.service
 Wants=network-online.target
-Requires=sonic.target ssh.service
+Requires=sonic.target ssh.service pmon.service
 
 [Service]
 Type=oneshot
