@@ -417,7 +417,7 @@ main() {
     # Explicit cleanup of demo_mnt if it's still mounted
     # This ensures we don't leave random /tmp/tmp.XXXX mounts around
     if [ -n "$demo_mnt" ] && mountpoint -q "$demo_mnt"; then
-        log_info "Unmounting temporary mount $demo_mnt (lazy)"
+        log_info "Unmounting temporary mount $demo_mnt"
         umount "$demo_mnt" || log_warn "Failed to unmount $demo_mnt"
         rmdir "$demo_mnt" || true
     fi

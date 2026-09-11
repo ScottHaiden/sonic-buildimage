@@ -272,7 +272,7 @@ main() {
             rm -rf "$f"
         done
     else
-        demo_mnt="build_raw_image_mnt"
+        demo_mnt="$cur_wd/build_raw_image_mnt"
         demo_dev="$cur_wd/%%OUTPUT_RAW_IMAGE%%"
         mkfs.ext4 -L "$demo_volume_label" "$demo_dev"
 
@@ -434,8 +434,8 @@ main() {
     # Cleanup temporary mounts manually since we are clearing the trap
     if [ -n "$demo_mnt" ] && is_mounted "$demo_mnt"; then
         if [ "$demo_mnt" != "/host" ]; then
-            log_info "Unmounting temporary mount $demo_mnt (lazy)"
-            umount -l "$demo_mnt" || log_warn "Failed to unmount $demo_mnt"
+            log_info "Unmounting temporary mount $demo_mnt"
+            umount "$demo_mnt" || log_warn "Failed to unmount $demo_mnt"
             rmdir "$demo_mnt" || true
         else
             log_info "Skipping unmount of $demo_mnt (system mount)"

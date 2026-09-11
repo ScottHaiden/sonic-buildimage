@@ -14,6 +14,10 @@ log_error() { printf "ERROR: %s\n" "$*" >&2; }
 
 # Checks if given directory is a mountpoint; used in cases where we can't be sure mountpoint is installed.
 is_mounted() {
+  local arg="$1";
+  if ! echo "${arg}" | grep -q '^/'; then
+    log_error "is_mounted expects an absolute path, but got '${arg}'"
+  fi
   awk -v arg="$1" \
     '$1 == arg || $2 == arg { found = 1; exit } END { exit found ? 0 : 1; }' \
     /proc/mounts
