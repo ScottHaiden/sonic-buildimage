@@ -236,18 +236,20 @@ func (bc *BootzContext) ProcessIntendedImage(
 	currentVersion := ReadCurrentVersion()
 	slog.Info("checking current image", "version", currentVersion)
 
-	if currentVersion == version {
+	if currentVersion == version && !cfg.ForceInstall {
 		slog.Info("intended image version already installed", "version", version)
 		bc.ReportInfoStatus("Intended image version already installed: %s", version)
 		return nil
 	}
 
-	slog.Info("image version mismatch, starting download",
+	slog.Info("image version mismatch or force install requested; starting download",
 		"current", currentVersion,
 		"intended", version,
+		"force-install", cfg.ForceInstall,
 	)
-	bc.ReportInfoStatus("Image version mismatch (current %s, intended %s), starting download",
-		currentVersion, version)
+	bc.ReportInfoStatus(
+		"Image version mismatch or force install (current %s, intended %s, force %v), starting download",
+		currentVersion, version, cfg.ForceInstall)
 
 	imageFile := ImagePath
 	if cfg.ImageFile != "" {

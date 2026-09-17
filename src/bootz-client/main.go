@@ -67,6 +67,7 @@ type Config struct {
 	IgnoreImageError     bool
 	IdevidCertFile       string
 	IdevidKeyFile        string
+	ForceInstall         bool
 	ManufCertFile        string
 	ConnTimeout          time.Duration
 	HttpConnectTimeout   time.Duration
@@ -190,6 +191,11 @@ var (
 		"idevid-private-key", "K",
 		"",
 		"Identity override: Path to the IDevID private key file.",
+	)
+	forceInstall = flag.Bool(
+		"force-install",
+		false,
+		"If true, perform install even if the image version matches the running version.",
 	)
 	manufCertFile = flag.StringP(
 		"manuf-cert", "m",
@@ -571,6 +577,7 @@ func main() {
 		IgnoreImageError:     *ignoreImageError,
 		IdevidCertFile:       *idevidCertFile,
 		IdevidKeyFile:        *idevidKeyFile,
+		ForceInstall:         *forceInstall,
 		ManufCertFile:        *manufCertFile,
 		ConnTimeout:          *connTimeout,
 		HttpConnectTimeout:   *httpConnectTimeout,

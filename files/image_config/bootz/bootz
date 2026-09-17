@@ -95,7 +95,13 @@ cmd_provision() {
     bootz_addr_args bootz_args "$BOOTZ_CONFIG_TMP"
     ntp_addr_args ntp_args "$BOOTZ_CONFIG_TMP"
 
-    log_and_run "${BOOTZ_CLIENT}" --verbose "${bootz_args[@]}" "${ntp_args[@]}" --mode provision
+    log_and_run "${BOOTZ_CLIENT}" \
+      --verbose \
+      "${bootz_args[@]}" \
+      "${ntp_args[@]}" \
+      --mode provision \
+      --force-install
+
     local exit_code=$?
     check_status "$exit_code"
     log "bootz provision command succeeded"
