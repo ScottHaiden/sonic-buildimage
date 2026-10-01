@@ -284,8 +284,8 @@ test_install_esp_bootloader() {
     (
         setup_mocks
 
-        # Mock make_partition_dev
-        make_partition_dev() { echo "${1}p${2}"; }
+        # Mock dp_make_partition_dev
+        dp_make_partition_dev() { echo "${1}p${2}"; }
 
         # Mock install_grub_to_esp
         install_grub_to_esp() {

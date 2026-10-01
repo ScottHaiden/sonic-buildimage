@@ -176,96 +176,6 @@ test_init_console_settings_custom() {
     exit 1
   fi
 }
-#######################################
-# Verifies find_device_from_partdev logic using mocked sysfs.
-# Globals:
-#   DEFAULT_PLATFORM_CONF
-# Arguments:
-#   None
-# Returns:
-#   0 on success, exits on failure
-#######################################
-test_find_device_from_partdev() {
-  echo "test_find_device_from_partdev..."
-  if (
-    # Arrange
-    source "${DEFAULT_PLATFORM_CONF}"
-
-    # Create mock sysfs structure
-    local mock_sys
-    mock_sys=$(mktemp -d)
-
-    # Structure: [SYSFS_BASE]/nvme0n1p1 -> pointing to parent logic
-    # Real sysfs: /sys/class/block/nvme0n1p1 -> ../../devices/virtual/nvme0n1/nvme0n1p1
-    # Function Logic: cd [SYSFS_BASE]/nvme0n1p1; cd ..; echo ${PWD##*/}
-    # So we need: [SYSFS_BASE]/nvme0n1p1 to be a directory inside a parent directory named 'nvme0n1'
-
-    mkdir -p "${mock_sys}/nvme0n1/nvme0n1p1"
-
-    # So to mock this:
-    # 1. Create a directory named 'nvme0n1' (the parent).
-    # 2. Create the child directory inside it 'nvme0n1/nvme0n1p1' (the real target).
-    # 3. Create 'sys_base' directory.
-    # 4. Create a SYMLINK in 'sys_base/nvme0n1p1' pointing to '.../nvme0n1/nvme0n1p1'.
-
-    local true_parent="${mock_sys}/devices/nvme0n1"
-    mkdir -p "${true_parent}/nvme0n1p1"
-
-    local sys_base="${mock_sys}/class/block"
-    mkdir -p "${sys_base}"
-    ln -s "${true_parent}/nvme0n1p1" "${sys_base}/nvme0n1p1"
-
-    export SYSFS_BASE="${sys_base}"
-
-    # Act
-    res=$(find_device_from_partdev "/dev/nvme0n1p1")
-
-    # Assert
-    if [[ "$res" != "/dev/nvme0n1" ]]; then
-       echo "FAIL: Expected /dev/nvme0n1 for partdev nvme0n1p1, got $res"
-       exit 1
-    fi
-
-    rm -rf "${mock_sys}"
-  ); then
-    echo "PASS"
-  else
-    echo "FAILED"
-    exit 1
-  fi
-}
-
-#######################################
-# Verifies that make_partition_dev correctly handles suffix logic.
-# Globals:
-#   DEFAULT_PLATFORM_CONF
-# Arguments:
-#   None
-# Returns:
-#   0 on success, exits on failure
-#######################################
-test_make_partition_dev() {
-  echo "test_make_partition_dev..."
-  if (
-    source "${DEFAULT_PLATFORM_CONF}"
-
-    res=$(make_partition_dev "/dev/nvme0n1" "1")
-    if [[ "$res" != "/dev/nvme0n1p1" ]]; then echo "FAIL: nvme0n1 -> $res"; exit 1; fi
-
-    res=$(make_partition_dev "/dev/sda" "1")
-    if [[ "$res" != "/dev/sda1" ]]; then echo "FAIL: sda -> $res"; exit 1; fi
-
-    res=$(make_partition_dev "/dev/loop0" "2")
-    if [[ "$res" != "/dev/loop0p2" ]]; then echo "FAIL: loop0 -> $res"; exit 1; fi
-  ); then
-    echo "PASS"
-  else
-    echo "FAILED"
-    exit 1
-  fi
-}
-
-
 
 #######################################
 # Verifies disk_needs_formatting logic.
@@ -422,8 +332,8 @@ test_create_partition_onie_dev() {
       echo "CALLED_create_sonie_uefi_partition with $1"
     }
 
-    # Mock find_device_from_partdev to avoid sysfs dependency
-    find_device_from_partdev() {
+    # Mock dp_find_device_from_partdev to avoid sysfs dependency
+    dp_find_device_from_partdev() {
         echo "/dev/sda"
     }
 
@@ -605,8 +515,8 @@ test_create_partition_sonie() {
     source "${DEFAULT_PLATFORM_CONF}"
     trap_push() { :; }
 
-    # Mock find_device_from_partdev
-    find_device_from_partdev() { echo "/dev/sda"; }
+    # Mock dp_find_device_from_partdev
+    dp_find_device_from_partdev() { echo "/dev/sda"; }
 
     # Mock blkid -o export
     blkid() {
@@ -688,7 +598,7 @@ test_create_partition_sonic() {
         echo "/dev/sda3: UUID=\"...\" TYPE=\"ext4\" PARTLABEL=\"ONIE-BOOT\""
       fi
     }
-    find_device_from_partdev() { echo "/dev/sda"; }
+    dp_find_device_from_partdev() { echo "/dev/sda"; }
     # Mock create_sonie_uefi_partition
     create_sonie_uefi_partition() { echo "create_sonie_uefi_partition called with $1"; }
     # Mock onie-sysinfo
@@ -1009,8 +919,6 @@ main() {
   local tcs=(
     test_init_console_settings_defaults
     test_init_console_settings_custom
-    test_find_device_from_partdev
-    test_make_partition_dev
     test_disk_needs_formatting
     test_ensure_esp_partition_too_small
     test_create_partition_onie_dev

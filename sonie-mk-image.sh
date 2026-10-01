@@ -141,6 +141,7 @@ main() {
          -e "s/%%XBOOTLDR_PART_SIZE%%/${xbootldr_part_size}/" \
          -e "s/%%EXTRA_CMDLINE_LINUX%%/${extra_cmdline}/" \
          -e "s@%%OUTPUT_RAW_IMAGE%%@${output_raw_image}@" \
+         -e "s/%%MULTIPART_SCHEME%%/${MULTIPART_SCHEME:-no}/" \
     "${tmp_installdir}/install.sh"
 
   if grep -q "%%IMAGE_VERSION%%" "${tmp_installdir}/install.sh"; then

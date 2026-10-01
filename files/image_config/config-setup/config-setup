@@ -695,10 +695,11 @@ do_config_migration()
 # Take a backup of current SONiC configuration
 do_config_backup()
 {
+    local host=${1:-/host}
     echo "Taking backup of current configuration"
-    rm -rf /host/old_config
-    cp -ar /etc/sonic /host/old_config
-    [ -d ${CONFIG_POST_MIGRATION_HOOKS} ] && cp -arL ${CONFIG_POST_MIGRATION_HOOKS} /host/old_config
+    rm -rf $host/old_config
+    cp -ar /etc/sonic $host/old_config
+    [ -d ${CONFIG_POST_MIGRATION_HOOKS} ] && cp -arL ${CONFIG_POST_MIGRATION_HOOKS} $host/old_config
 
     # Execute custom hooks if present
     run_hookdir ${CONFIG_PRE_MIGRATION_HOOKS} ${CONFIG_SETUP_PRE_MIGRATION_FLAG}
@@ -839,7 +840,7 @@ fi
 
 # Take a backup of current configuration
 if [ "$CMD" = "backup" ]; then
-    do_config_backup
+    do_config_backup "$2"
 fi
 
 # Apply tacacs from old configuration

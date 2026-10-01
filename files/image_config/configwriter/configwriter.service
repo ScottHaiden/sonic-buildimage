@@ -1,6 +1,7 @@
 [Unit]
 Description=Config Writer Service
 Before=gnmi.service
+After=rc-local.service
 ConditionPathExists=/host/bootz/bootstrap-data-response.json
 
 [Service]

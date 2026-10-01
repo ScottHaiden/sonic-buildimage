@@ -301,6 +301,7 @@ func signDataWithTPM(t transport.TPM,
 
 	resp, err := signCmd.Execute(t)
 	if err != nil {
+		slog.Error("tpm sign operation failed", "error", err)
 		return nil, fmt.Errorf("tpm sign operation failed: %w", err)
 	}
 

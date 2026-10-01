@@ -24,7 +24,7 @@ const (
 	// Sonic cert definitions
 	SonicIDevIDLeafCertIndex  = 0x01C90001         // IDevID Leaf cert NV Index
 	SonicIDevIDInterCertIndex = 0x01C90100         // IDevID intermediate cert NV index
-	SonicCertPath             = "/etc/certs"       // IDevid cert file directory
+	SonicCertPath             = "/etc/sonic/keys"  // IDevid cert file directory
 	SonicIDevIDLeafCertFile   = "idevid-chain.crt" // IDevID Leaf cert file
 	SonicIDevIDInterCertFile  = ""                 // IDevID intermediate cert file
 

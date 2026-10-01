@@ -22,6 +22,7 @@ else
     echo "ERROR: utils.sh not found in ${SCRIPT_DIR}" >&2
     exit 1
 fi
+. "${SCRIPT_DIR}/dplib.sh"
 
 _trap_push true
 
@@ -127,6 +128,41 @@ find_target_slot() {
   echo "${ret}"
 }
 
+TARGET_HOST="/host"
+
+#
+# Globals:
+#   blk_dev (output)
+is_multipartition_scheme() {
+  [ -n "$blk_dev" ] || detect_block_device
+  is_multipart "$blk_dev"
+}
+
+###################################
+# Copy /etc/sonic from squashfs to a given partition.
+# Arguments:
+#   part_label: FS label of the target partition
+#   squashfs_file:
+setup_config_partition() {
+  local part_label=${1:?}
+  local squashfs_file=${2:?}
+
+  local config_mnt; config_mnt="$(mktemp -d)" || return 1
+  if mount -L "${part_label}" "${config_mnt}"; then
+    local squashfs_mnt; squashfs_mnt="$(mktemp -d)" || return 1
+    mount -t squashfs -o loop "${squashfs_file}" "${squashfs_mnt}"
+
+    cp -a "${squashfs_mnt}/etc/sonic/." "${config_mnt}"
+
+    umount "${squashfs_mnt}" && rmdir "${squashfs_mnt}"
+    umount "${config_mnt}"
+  else
+    log_warn "Could not mount -L ${part_label}"
+  fi
+  rmdir "${config_mnt}"
+}
+
+
 main() {
     detect_environment
 
@@ -161,9 +197,6 @@ main() {
     # will override this value if necessary by reading $onie_platform
     # after this.
     ONIE_IMAGE_PART_SIZE="${ONIE_IMAGE_PART_SIZE:-%%ONIE_IMAGE_PART_SIZE%%}"
-
-    # Default var/log device size in MB
-    VAR_LOG_SIZE=${VAR_LOG_SIZE:-4096}
 
     [ -r "platforms/$onie_platform" ] && . "platforms/$onie_platform"
     [ -r "platforms/$onie_platform.override" ] && . "platforms/$onie_platform.override"
@@ -240,6 +273,22 @@ main() {
         # Create/format the flash
         create_partition
         mount_partition
+    elif [ "$install_env" = "sonic" ] && is_multipartition_scheme; then
+        # populate demo_part and demo_volume_label
+        create_demo_gpt_partition "$blk_dev"
+
+        # clear the target partition
+        demo_dev="$(dp_make_partition_dev "${blk_dev}" "${demo_part}")"
+        umount "${demo_dev}" || true
+        resetfs "${demo_dev}" "${demo_volume_label}" ext4
+
+        # prepare target mounpoint
+        demo_mnt="/mnt/other_host"
+        mkdir -p "${demo_mnt}"
+        mount -t ext4 -o defaults,rw "$demo_dev" "$demo_mnt"
+
+        # tell the systemd-installer where the host is
+        TARGET_HOST="/mnt/other_host"
     elif [ "$install_env" = "sonic" ]; then
         demo_mnt="/host"
         demo_dev="$(awk -v mp="${demo_mnt}" '$2 == mp { print $1; exit; }' /proc/mounts)"
@@ -372,6 +421,9 @@ main() {
         fi
     fi
 
+    # --- machine.conf
+
+    local target_machine_conf=""
     if [ "$install_env" = "onie" ] || [ "$install_env" = "sonie" ]; then
         # Store machine description in target file system
         if [ -f /etc/machine-build.conf ]; then
@@ -380,13 +432,44 @@ main() {
             # also remove single quotes around the value
             set | grep ^onie | sed -e "s/='/=/" -e "s/'$//" > "$demo_mnt/machine.conf"
         else
-            if [ -n "$machine_conf" ] && [ -r "$machine_conf" ]; then
-                cp "$machine_conf" "$demo_mnt/machine.conf"
-            else
-                log_warn "machine.conf not found to copy"
-            fi
+            target_machine_conf="${demo_mnt}/machine.conf"
+        fi
+    elif [ "$install_env" = "sonic" ] && is_multipartition_scheme; then
+        # copy machine.conf from the current sonic to the new one
+        target_machine_conf="${demo_mnt}/machine.conf"
+    fi
+
+    if [ -n "${target_machine_conf}" ]; then
+        if [ -n "${machine_conf}" ] && [ -r "${machine_conf}" ]; then
+            cp "${machine_conf}" "${target_machine_conf}"
+        else
+            log_warn "machine.conf not found to copy"
         fi
     fi
+
+    # --- set up LOGS_ and CONFIG_ partitions ---
+    if [ "${install_env}" = sonic -o "${install_env}" = sonie ] && is_multipartition_scheme; then
+        # unmount and wipe the config and logs directories.
+        local lbl; for lbl in "LOGS_${TARGET_SLOT}" "CONFIG_${TARGET_SLOT}"; do
+            # If the partition starts mounted, unmount it. 
+            # In SONiC it should be /mnt/other_{logs,config} but in sonie, it
+            # shouldn't be mounted.
+            local lbl_mp="$(findmnt -n -o TARGET "PARTLABEL=${lbl}")"
+            [ -n "${lbl_mp}" ] && umount "/dev/disk/by-partlabel/${lbl}"
+
+            # Format the partition.
+            resetfs "/dev/disk/by-partlabel/${lbl}" "${lbl}" ext4
+
+            # If the partition started mounted, mount it back.
+            [ -n "${lbl_mp}" ] && mount "/dev/disk/by-partlabel/${lbl}" "${lbl_mp}"
+        done
+
+        # Copy the config out of the newly installed squashfs as a starting
+        # point for the config partition.
+        setup_config_partition "CONFIG_${TARGET_SLOT}" "${demo_mnt}/${image_dir}/fs.squashfs"
+    fi
+
+    # ---
 
     log_info "ONIE_IMAGE_PART_SIZE=$demo_part_size"
 

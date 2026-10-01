@@ -208,7 +208,7 @@ test_init_console_settings_custom() {
   fi
 }
 #######################################
-# Verifies find_device_from_partdev logic using mocked sysfs.
+# Verifies dp_find_device_from_partdev logic using mocked sysfs.
 # Globals:
 #   DEFAULT_PLATFORM_CONF
 # Arguments:
@@ -247,7 +247,7 @@ test_find_device_from_partdev() {
 
     export SYSFS_BASE="${sys_base}"
 
-    res=$(find_device_from_partdev "/dev/nvme0n1p1")
+    res=$(dp_find_device_from_partdev "/dev/nvme0n1p1")
 
     if [[ "$res" != "/dev/nvme0n1" ]]; then
        echo "FAIL: Expected /dev/nvme0n1 for partdev nvme0n1p1, got $res"
@@ -264,7 +264,7 @@ test_find_device_from_partdev() {
 }
 
 #######################################
-# Verifies that make_partition_dev correctly handles suffix logic.
+# Verifies that dp_make_partition_dev correctly handles suffix logic.
 # Globals:
 #   DEFAULT_PLATFORM_CONF
 # Arguments:
@@ -277,13 +277,13 @@ test_make_partition_dev() {
   if (
     source "${DEFAULT_PLATFORM_CONF}"
 
-    res=$(make_partition_dev "/dev/nvme0n1" "1")
+    res=$(dp_make_partition_dev "/dev/nvme0n1" "1")
     if [[ "$res" != "/dev/nvme0n1p1" ]]; then echo "FAIL: nvme0n1 -> $res"; exit 1; fi
 
-    res=$(make_partition_dev "/dev/sda" "1")
+    res=$(dp_make_partition_dev "/dev/sda" "1")
     if [[ "$res" != "/dev/sda1" ]]; then echo "FAIL: sda -> $res"; exit 1; fi
 
-    res=$(make_partition_dev "/dev/loop0" "2")
+    res=$(dp_make_partition_dev "/dev/loop0" "2")
     if [[ "$res" != "/dev/loop0p2" ]]; then echo "FAIL: loop0 -> $res"; exit 1; fi
   ); then
     echo "PASS"
@@ -390,8 +390,8 @@ test_create_partition_onie_dev() {
       echo "CALLED_create_sonie_uefi_partition with $1"
     }
 
-    # Mock find_device_from_partdev to avoid sysfs dependency
-    find_device_from_partdev() {
+    # Mock dp_find_device_from_partdev to avoid sysfs dependency
+    dp_find_device_from_partdev() {
         echo "/dev/sda"
     }
 
@@ -575,8 +575,8 @@ test_create_partition_sonie() {
     source "${DEFAULT_PLATFORM_CONF}"
     trap_push() { :; }
 
-    # Mock find_device_from_partdev
-    find_device_from_partdev() { echo "/dev/sda"; }
+    # Mock dp_find_device_from_partdev
+    dp_find_device_from_partdev() { echo "/dev/sda"; }
 
     # Mock blkid -o export
     blkid() {
@@ -594,7 +594,7 @@ test_create_partition_sonie() {
     # Mock mount
     mount() { echo "mount $*"; }
 
-    export -f find_device_from_partdev blkid create_sonie_uefi_partition mkfs.vfat mount
+    export -f dp_find_device_from_partdev blkid create_sonie_uefi_partition mkfs.vfat mount
 
     # Mock sysfs/efivars presence for UEFI path
     mkdir -p /tmp/mock_temp_dir/sys/firmware/efi/efivars
@@ -676,7 +676,7 @@ test_ensure_esp_partition() {
         fi
     }
     partprobe_safe() { echo "partprobe $*"; }
-    export -f sgdisk partprobe_safe make_partition_dev
+    export -f sgdisk partprobe_safe dp_make_partition_dev
 
     # Mock mkfs.vfat executable
     mkdir -p /tmp/mock_bin
@@ -735,13 +735,13 @@ test_create_partition_sonic() {
         echo "/dev/sda3: UUID=\"...\" TYPE=\"ext4\" PARTLABEL=\"ONIE-BOOT\""
       fi
     }
-    find_device_from_partdev() { echo "/dev/sda"; }
+    dp_find_device_from_partdev() { echo "/dev/sda"; }
     # Mock create_sonie_uefi_partition
     create_sonie_uefi_partition() { echo "create_sonie_uefi_partition called with $1"; }
     # Mock onie-sysinfo
     onie-sysinfo() { echo "gpt"; }
 
-    export -f blkid find_device_from_partdev create_sonie_uefi_partition onie-sysinfo
+    export -f blkid dp_find_device_from_partdev create_sonie_uefi_partition onie-sysinfo
 
     create_partition 2>&1
   )

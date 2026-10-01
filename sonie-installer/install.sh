@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # shellcheck shell=ash
 #
 # Copyright (C) 2020      Marvell Inc
@@ -34,6 +34,7 @@ export demo_part_size="%%XBOOTLDR_PART_SIZE%%"
 export efi_part_size="%%EFI_PART_SIZE%%"
 image_version="%%IMAGE_VERSION%%"
 export image_version
+MULTIPART_SCHEME="%%MULTIPART_SCHEME%%"
 timestamp="$(date -u +%Y%m%d)"
 export timestamp
 export demo_volume_label="XBOOTLDR"
@@ -49,6 +50,7 @@ else
     echo "ERROR: utils.sh not found in ${SCRIPT_DIR}" >&2
     exit 1
 fi
+. "${SCRIPT_DIR}/dplib.sh"
 
 #######################################
 # Reads a configuration file and exports variables.
@@ -247,12 +249,13 @@ check_asic_platform() {
 #   None
 #######################################
 install_esp_bootloader() {
-    [ "$#" -eq 4 ] || return
+    [ "$#" -eq 5 ] || return
 
     local blk_dev="$1"
     local demo_mnt="$2"
     local bootloader="$3"
     local sonie_efi="$4"
+    local esp_p=${5:?}  # ESP partition number
 
     # Validate 'bootloader' and select implementation function for it.
     local inst_fn
@@ -271,9 +274,8 @@ install_esp_bootloader() {
         exit 1
     fi
 
-    # Use make_partition_dev instead of sed hack
     local esp_dev
-    esp_dev="$(make_partition_dev "${blk_dev}" 1)"
+    esp_dev="$(dp_make_partition_dev "${blk_dev}" "${esp_p}")"
 
     local esp_mnt
     esp_mnt="$(mktemp -d)"
@@ -388,7 +390,14 @@ main() {
     # ESP Installation
     # Skip in build mode as it typically doesn't have a physical block device associated
     if [ "${install_env}" != "build" ]; then
-        install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}"
+        # man bootctl (install): "The boot loader is then added to the top of
+        # the firmware's boot loader list". So, we install ESP 2nd to have it 1st.
+        local p=$(dp_num_by_name $blk_dev "ESP_BACKUP")
+        if [ -n "$p" ]; then
+           install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}" $p
+        fi
+        p=$(dp_num_by_name $blk_dev "ESP")
+        install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}" ${p:?}
     fi
 
     # Ensure XBOOTLDR is mounted at /host and /boot for subsequent installers (sonic-installer)
@@ -424,7 +433,7 @@ main() {
 
     # Ensure ESP is mounted at /efi for subsequent installers
     local esp_dev
-    esp_dev="$(make_partition_dev "${blk_dev}" 1)"
+    esp_dev="$(dp_make_partition_dev "${blk_dev}" 1)"
     mkdir -p /efi
     if ! mountpoint -q /efi; then
         log_info "Mounting ${esp_dev} to /efi"
