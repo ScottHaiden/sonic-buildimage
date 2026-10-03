@@ -694,101 +694,6 @@ detect_and_mount_boot_partitions() {
     fi
 }
 
-# Try to mount $what to $where with the rest of the arguments as options.
-# If $what cannot be found, or $where is is already mounted, or the mount fails,
-# we continue anyway.
-try_mount() {
-    local what="$1"; shift
-    local where="$1"; shift
-    local args=("$@")
-
-    local pdev;
-    if ! pdev="$(findfs "${what}")" || [[ -z "${pdev}" ]]; then
-        echo "Failed to find ${what}; not mounting it."
-        return 0
-    fi
-
-    mkdir -p "${where}"
-    if mountpoint -q "${where}"; then
-        echo "${where} is already a mountpoint; skipping"
-        return 0
-    fi
-    mount "${pdev}" "${where}" "${args[@]}"
-}
-
-detect_and_mount_site_partitions() {
-    local host_dev;
-    host_dev="$(awk '$2 == "/host" { print $1; exit }' /proc/mounts)"
-
-    local site
-
-    # /host/ is expected to be mounted by the initramfs. If it is not, then we
-    # assume we're in SONIE. In SONIE, we use site A.
-    #
-    # We cannot rely on /etc/sonic/sonic-environment to check if we're in SONIE
-    # because sonic-environment is set up later in this script and only after
-    # /etc/sonic is mounted from configs (in multipartion). But in SONIC, the
-    # initramfs mounts /host/ based on the root= kernel argument, and if /host/
-    # is not mounted then the loop squashfs wouldn't have been found; so if we
-    # are in SONIC, then /host/ is required to be mounted.
-    if [[ -z "${host_dev}" ]]; then
-        echo "Could not find /host/ mountpoint. Assuming SONIE; not mounting site partitions."
-        return
-    else 
-        local -a properties
-        mapfile -t properties < <(blkid -o export "${host_dev}")
-
-        local prop key val
-        # Try to find LABEL or PARTLABEL from the host device. it should be
-        # either ROOT_A or ROOT_B.
-        for prop in "${properties[@]}"; do
-            key="${prop%%=*}"
-            val="${prop#*=}"
-            if [[ "${key}" == "LABEL" ]] || [[ "${key}" == "PARTLABEL" ]]; then
-                case "${val}" in
-                    ROOT_A)
-                        site=A
-                        ;;
-                    ROOT_B)
-                        site=B
-                        ;;
-                    *)
-                        echo "Expected ${host_dev} to have ${key} ROOT_A or ROOT_B but got ${val}"
-                        return 1
-                        ;;
-                esac
-            fi
-        done
-
-        # site should be either A or B by now.
-        if [[ "${site}" != A ]] && [[ "${site}" != B ]]; then
-            echo "found invalid site: expected A or B but got '${site}'"
-            return 1
-        fi
-    fi
-
-    local other_site
-    case "${site}" in
-        A) other_site=B ;;
-        B) other_site=A ;;
-        *)
-            echo "Unexpected site ${site}"
-            return 1
-            ;;
-    esac
-
-    # /host/ will already be mounted in SONiC but not in SONIE.
-    try_mount "LABEL=ROOT_${site}"         /host
-    try_mount "LABEL=CONFIG_${site}"       /etc/sonic        -o nosuid,nodev,noexec
-    try_mount "LABEL=LOGS_${site}"         /var/log          -o nosuid,nodev,noexec
-
-    try_mount "LABEL=ROOT_${other_site}"   /mnt/other_host
-    try_mount "LABEL=CONFIG_${other_site}" /mnt/other_config -o nosuid,nodev,noexec
-    try_mount "LABEL=LOGS_${other_site}"   /mnt/other_logs   -o nosuid,nodev,noexec
-
-    try_mount "LABEL=SHARED"               /mnt/shared
-}
-
 #######################################
 # Install SONiC GRUB for migrations
 # Globals:
@@ -1015,7 +920,6 @@ main() {
     # Before we can create sonic environment we must first make sure everything
     # is mounted.
     detect_and_mount_boot_partitions
-    detect_and_mount_site_partitions
 
     # Now that /host/machine.conf should exist, try_create_sonic_environment can
     # create /etc/sonic/sonic-environment.
