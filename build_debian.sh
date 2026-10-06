@@ -674,6 +674,11 @@ if [[ "${TARGET_BOOTLOADER}" = "systemd-boot" ]] && [[ "${IMAGE_TYPE}" != "recov
   sudo ln -s /lib/systemd/system/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
 fi
 
+# Mount /var/log/tmp as tempfs.
+sudo mkdir -p "${FILESYSTEM_ROOT}/lib/systemd/system/"
+sudo install -m0644 files/image_config/custom-mounts/var-log-tmp.mount "${FILESYSTEM_ROOT}/lib/systemd/system/"
+sudo ln -s /lib/systemd/system/var-log-tmp.mount "${FILESYSTEM_ROOT}/lib/systemd/system/local-fs.target.wants/"
+
 # Specify that we want to explicitly install Python packages into the system environment, and risk breakages
 sudo cp files/image_config/pip/pip.conf $FILESYSTEM_ROOT/etc/pip.conf
 
