@@ -790,86 +790,6 @@ install_sonic_grub() {
 }
 
 #######################################
-
-# Configures ramdisk setup
-# Globals:
-#   None
-# Arguments:
-#   None
-#######################################
-configure_ramdisk() {
-    if ! grep -q 'root=/dev/ram0' /proc/cmdline; then
-        return
-    fi
-
-    echo "Boot from ramdisk"
-    # Fix for overlayfs on tmpfs/rootfs
-    # Ensure Docker is stopped before swapping its storage to prevent "upperdir is in-use" errors
-    if systemctl is-active --quiet docker; then
-        echo "rc.local: Stopping Docker to prepare storage..."
-        systemctl stop docker
-    fi
-
-    if ! mountpoint -q /var/lib/docker; then
-        echo "Mounting tmpfs on /var/lib/docker"
-
-        # Create a temporary mount point to access the original data
-        mkdir -p /tmp/docker-orig
-        mount --bind /var/lib/docker /tmp/docker-orig
-
-        # Mount the new tmpfs for Docker (requires CONFIG_TMPFS_XATTR=y in kernel)
-        echo "rc.local: Mounting tmpfs on /var/lib/docker with user_xattr"
-        mount -t tmpfs -o size=4G tmpfs /var/lib/docker
-
-        # Restore data if any existed
-        # Optimize UKI: if we have a compressed dockerfs, unpack it.
-        # Otherwise, fall back to copying from existing directory (LEGACY)
-        if [ -f "/usr/share/docker/dockerfs.tar.gz" ]; then
-             echo "rc.local: Unpacking dockerfs.tar.gz to /var/lib/docker..."
-             tar -xzf /usr/share/docker/dockerfs.tar.gz -C /var/lib/docker/
-        elif [ "$(ls -A /tmp/docker-orig)" ]; then
-            echo "Restoring existing docker data..."
-            cp -a /tmp/docker-orig/. /var/lib/docker/
-            # Clean up stale overlayfs work directories to prevent "upperdir is in-use" errors
-            find /var/lib/docker/overlay2 -maxdepth 2 -name "work" -type d -exec rm -rf {} + 2>/dev/null || true
-        fi
-
-        # Configure Docker for RAMDISK environment
-        mkdir -p /etc/default
-        if [ -f /etc/default/docker ]; then
-            if ! grep -q "DOCKER_RAMDISK=true" /etc/default/docker; then
-                echo "DOCKER_RAMDISK=true" >> /etc/default/docker
-            fi
-        else
-            echo "DOCKER_RAMDISK=true" > /etc/default/docker
-        fi
-
-        # Cleanup
-        umount /tmp/docker-orig || umount -l /tmp/docker-orig || true
-
-        # Restart Docker now that storage is ready
-        echo "rc.local: Starting Docker..."
-        systemctl start docker
-        rmdir /tmp/docker-orig || true
-
-        # Load any docker images bundled in the recovery image
-        if [ -d "/usr/share/docker/images" ]; then
-            echo "rc.local: Loading bundled docker images..."
-            # Check for .tar, .tar.gz, and .tar.zst
-            for img in /usr/share/docker/images/*.tar /usr/share/docker/images/*.tar.gz /usr/share/docker/images/*.tar.zst; do
-                [ -e "$img" ] || continue
-                echo "Loading $img..."
-                if [[ "$img" == *.zst ]]; then
-                    zstd -d -c "$img" | docker load
-                else
-                    docker load -i "$img"
-                fi
-            done
-        fi
-    fi
-}
-
-#######################################
 # Handles first boot tasks
 # Globals:
 #   FIRST_BOOT_FILE
@@ -1017,7 +937,6 @@ main() {
     # Copy bmc.json early enough so that services can use it
     copy_bmc_json
 
-    configure_ramdisk
     first_boot_tasks
 
     # Copy the fsck log into syslog

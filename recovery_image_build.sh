@@ -117,10 +117,10 @@ build_initramfs() {
   sudo cp files/image_config/platform/rc.local "${FILESYSTEM_ROOT}/etc/rc.local"
   sudo chmod 755 "${FILESYSTEM_ROOT}/etc/rc.local"
 
-  # Ensure Docker runs in RAMDISK mode
-  sudo mkdir -p "${FILESYSTEM_ROOT}/etc/systemd/system/docker.service.d"
-  echo '[Service]
-Environment="DOCKER_RAMDISK=true"' | sudo tee "${FILESYSTEM_ROOT}/etc/systemd/system/docker.service.d/10-ramdisk.conf" > /dev/null
+  # Ensure Docker runs in RAMDISK mode and depends on docker-ramdisk.service
+  sudo install -D -m 0755 files/image_config/docker-ramdisk/docker-ramdisk.sh "${FILESYSTEM_ROOT}/usr/local/bin/docker-ramdisk.sh"
+  install_systemd_service files/image_config/docker-ramdisk/docker-ramdisk.service
+  sudo install -D -m 0644 files/image_config/docker-ramdisk/10-ramdisk.conf "${FILESYSTEM_ROOT}/etc/systemd/system/docker.service.d/10-ramdisk.conf"
 
   # Install boot-control files
   echo "Installing boot-control files..."
