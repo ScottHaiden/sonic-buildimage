@@ -198,8 +198,20 @@ main() {
     # after this.
     ONIE_IMAGE_PART_SIZE="${ONIE_IMAGE_PART_SIZE:-%%ONIE_IMAGE_PART_SIZE%%}"
 
+    # For monopartition installs, this is used to make SONiC create a loop
+    # device for logs. For multipartition installs, this is not needed because
+    # /var/log/ is already to be mounted on a partition. The size defaults to
+    # 4096 if not set in the environment.
+    VAR_LOG_SIZE="${VAR_LOG_SIZE:-4096}"
+
     [ -r "platforms/$onie_platform" ] && . "platforms/$onie_platform"
     [ -r "platforms/$onie_platform.override" ] && . "platforms/$onie_platform.override"
+
+    if is_multipartition_scheme; then
+      # in multipartition installs, we specifically disable it.
+      VAR_LOG_SIZE=0
+    fi
+
 
     # Verify image platform is inside devices list
     if [ "$install_env" = "onie" ] || [ "$install_env" = "sonie" ]; then
@@ -489,7 +501,7 @@ main() {
             bootloader_menu_config_grub
             ;;
         systemd-boot)
-            [ "${install_env}" != build ] && bootloader_config_sdboot
+            [ "${install_env}" != build ] && bootloader_config_sdboot "${VAR_LOG_SIZE}"
             ;;
         uboot)
             bootloader_menu_config
