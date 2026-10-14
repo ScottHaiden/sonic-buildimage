@@ -170,7 +170,7 @@ func validateImageHash(localPath, expectedHash, algorithm string) error {
 // executeInstallCmd executes the image installer supporting self-extracting image
 // install files, custom install scripts and standard SONiC install
 func (bc *BootzContext) executeInstallCmd(
-	ctx context.Context, cfg *Config, localPath string) (*exec.Cmd, error) {
+	ctx context.Context, cfg *Config, localPath string) (*exec.Cmd, string, error) {
 
 	// 'install commands' that require special handling.
 	switch cfg.InstallImageCmd {
@@ -184,7 +184,26 @@ func (bc *BootzContext) executeInstallCmd(
 	slog.Info("preparing image install",
 		"command", cfg.InstallImageCmd,
 		"path", localPath)
-	return exec.CommandContext(ctx, cfg.InstallImageCmd, localPath), nil
+	return exec.CommandContext(ctx, cfg.InstallImageCmd, localPath), "", nil
+}
+
+// If path is "", do nothing. Otherwise it is a path to a file which we will
+// try to read. We will report it or any error reading it to bootz server. Also
+// returns the contents of the file or the error reading the file.
+func (bc *BootzContext) maybeReadOutputFileAndReport(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		bc.ReportInfoStatus(fmt.Sprintf("failed to read output file: %v", err))
+		return "", err
+	}
+
+	strData := string(data)
+	bc.ReportInfoStatus(fmt.Sprintf("output file contents: %s", strData))
+	return strData, nil
 }
 
 // installImage executes the SONiC installer command to apply the validated image.
@@ -192,7 +211,7 @@ func (bc *BootzContext) executeInstallCmd(
 func (bc *BootzContext) installImage(ctx context.Context, cfg *Config, localPath string) error {
 	bc.ReportInfoStatus("Installing SWI image")
 
-	cmd, err := bc.executeInstallCmd(ctx, cfg, localPath)
+	cmd, outputFile, err := bc.executeInstallCmd(ctx, cfg, localPath)
 	if err != nil {
 		return err
 	}
@@ -203,12 +222,15 @@ func (bc *BootzContext) installImage(ctx context.Context, cfg *Config, localPath
 
 	// Capture both Stdout and Stderr to debug failures
 	output, err := cmd.CombinedOutput()
+	cont, readErr := bc.maybeReadOutputFileAndReport(outputFile)
 	if err != nil {
-		slog.Error("SWI install failed", "err", err, "output", string(output))
+		slog.Error("SWI install failed", "err", err, "output", string(output), "logContents", cont, "logReadError", readErr)
 		return fmt.Errorf("install SWI: %w (output: %s)", err, output)
 	}
 	slog.Info("sonic installer completed successfully",
-		"output", string(output))
+		"output", string(output),
+		"logContents", cont,
+		"logReadError", readErr)
 
 	bc.ReportInfoStatus("SWI installation successful")
 	return nil
