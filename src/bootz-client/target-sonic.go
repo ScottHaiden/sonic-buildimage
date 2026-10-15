@@ -48,7 +48,7 @@ const (
 
 // GetDefaultBootzProtocol returns the default Bootz protocol for SONiC.
 func GetDefaultBootzProtocol() string {
-	return "v0.6"
+	return "v1.0"
 }
 
 // IsSonicSupported returns true because this binary was built for SONiC.
