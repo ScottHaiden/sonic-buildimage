@@ -9,14 +9,16 @@ SONIE_IMAGE_MULTIPART = sonie-$(CONFIGURED_PLATFORM)-multipart.bin
 # SONIE_IMAGE will be a hard link to either MONO or MULTIPART variant
 # depeding on the MULTIPART_SCHEME variable...
 
-ifeq ($(MULTIPART_SCHEME),yes)
+ifeq ($(MULTIPART_SCHEME),y)
 $(TARGET_PATH)/$(SONIE_IMAGE): $(TARGET_PATH)/$(SONIE_IMAGE_MULTIPART)
 	@echo "$(SONIE_IMAGE): Will use multi-partition scheme."
 	ln $(TARGET_PATH)/$(SONIE_IMAGE_MULTIPART) $(TARGET_PATH)/$(SONIE_IMAGE)
-else
+else ifeq ($(MULTIPART_SCHEME),n)
 $(TARGET_PATH)/$(SONIE_IMAGE): $(TARGET_PATH)/$(SONIE_IMAGE_MONOPART)
-	@echo "$(SONIE_IMAGE): Will use mono-partition scheme ('$(MULTIPART_SCHEME)' != 'yes')."
+	@echo "$(SONIE_IMAGE): Will use mono-partition scheme ('$(MULTIPART_SCHEME)' == 'n')."
 	ln $(TARGET_PATH)/$(SONIE_IMAGE_MONOPART) $(TARGET_PATH)/$(SONIE_IMAGE)
+else
+$(error "Invalid selection for MULTIPART_SCHEME: $(MULTIPART_SCHEME), expect only 'y' or 'n'")
 endif
 
 
@@ -24,7 +26,7 @@ $(TARGET_PATH)/$(SONIE_IMAGE_MONOPART): $(TARGET_PATH)/$(SONIE_UKI)
 	IMAGE_TYPE=sonie \
 	PAYLOAD_UKI=$(TARGET_PATH)/$(SONIE_UKI) \
 	FILESYSTEM_ROOT=fsroot-$(CONFIGURED_PLATFORM)-recovery \
-	MULTIPART_SCHEME=no \
+	MULTIPART_SCHEME=n \
 	./build_image.sh $@
 
 
@@ -32,6 +34,6 @@ $(TARGET_PATH)/$(SONIE_IMAGE_MULTIPART): $(TARGET_PATH)/$(SONIE_UKI)
 	IMAGE_TYPE=sonie \
 	PAYLOAD_UKI=$(TARGET_PATH)/$(SONIE_UKI) \
 	FILESYSTEM_ROOT=fsroot-$(CONFIGURED_PLATFORM)-recovery \
-	MULTIPART_SCHEME=yes \
+	MULTIPART_SCHEME=y \
 	./build_image.sh $@
 	chmod +x $@

@@ -103,8 +103,8 @@
 #  *                 Default: bazel_disabled
 #  *                 Values: bazel_disabled,experimental,stable
 #  * MULTIPART_SCHEME: Enable multi-partition scheme
-#  *                   Default: unset
-#  *                   Values: yes
+#  *                   Default: n
+#  *                   Values: y,n
 ###############################################################################
 
 SHELL = /bin/bash
@@ -395,6 +395,14 @@ endif
 
 ifeq ($(DOCKER_BUILDER_WORKDIR),)
 override DOCKER_BUILDER_WORKDIR := "/sonic"
+endif
+
+# Validate 'MULTIPART_SCHEME' variable. if not set, default to `n`.
+# If set, ensure that it's either 'y' or 'n'
+ifeq ($(MULTIPART_SCHEME),)
+override MULTIPART_SCHEME := n
+else ifneq ($(MULTIPART_SCHEME),$(or $(findstring $(MULTIPART_SCHEME),y),$(findstring $(MULTIPART_SCHEME),n)))
+$(error got '$(MULTIPART_SCHEME)' for MULTIPART_SCHEME; want only 'y' or 'n')
 endif
 
 # Empty by default; only set when building from a git worktree (see below). For
