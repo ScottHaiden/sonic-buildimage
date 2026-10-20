@@ -209,6 +209,12 @@ sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "proc /proc proc defaults
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "sysfs /sys sysfs defaults 0 0" >> /etc/fstab'
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/tmp tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
 sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /var/log/containers tmpfs size=128m,mode=755 0 0" >> /etc/fstab'
+
+# read/write/execute with sticky bit set. Strictatime is set to override
+# relatime, needed so that systemd-tmpfiles.d knows the last time a file was
+# touched and can be cleaned up correctly.
+sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "tmpfs /tmp tmpfs mode=1777,strictatime,nosuid,nodev 0 0" >> /etc/fstab'
+
 if [[ "$TARGET_BOOTLOADER" == "systemd-boot"  ]] && [[ "${IMAGE_TYPE}" != "recovery" ]]; then
     sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "LABEL=XBOOTLDR /boot vfat defaults 0 2" >> /etc/fstab'
     sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c 'echo "LABEL=ESP /efi vfat defaults 0 2" >> /etc/fstab'
