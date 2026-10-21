@@ -7,7 +7,7 @@ ConditionPathExists=/host/bootz/bootstrap-data-response.json
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/configwriter -input /host/bootz/bootstrap-data-response.json
+ExecStart=/usr/local/bin/configwriter-wrapper.sh
 StandardOutput=journal+console
 StandardError=journal+console
 

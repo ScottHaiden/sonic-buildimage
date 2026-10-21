@@ -42,7 +42,11 @@ CONFIG_SETUP_PRE_MIGRATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_pre_migration
 CONFIG_SETUP_POST_MIGRATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_post_migration
 CONFIG_SETUP_INITIALIZATION_FLAG=${CONFIG_SETUP_VAR_DIR}/pending_initialization
 CONFIG_SETUP_CONF=/etc/config-setup/config-setup.conf
-EXTRA_CONFIG_JSON=/host/boot_config/vendor_config
+
+
+SHARED_DIR=/mnt/shared
+HOST_DIR=/host
+EXTRA_CONFIG_JSON=boot_config/vendor_config
 
 TACACS_JSON_BACKUP=tacacs.json
 
@@ -348,6 +352,19 @@ try_merge_config_if_exists() {
   return 1
 }
 
+# Search for vendor config first under /mnt/shared/, then under /host/; if not
+# found, returns nonzero and empty string.
+_try_find_vendor_config() {
+    for dir in "${SHARED_DIR}" "${HOST_DIR}"; do
+        local path="${dir}/${EXTRA_CONFIG_JSON}"
+        [[ -f "${path}" ]] || continue
+        echo "${path}"
+        return 0
+    done
+
+    return 1
+}
+
 # Create SONiC configuration for first time bootup
 #  - If minigraph.xml is available, use it to generate configuration
 #  - If ZTP is enabled and no minigraph, ZTP configuration is created
@@ -370,9 +387,16 @@ do_config_initialization()
     if ! ztp_is_enabled ; then
         echo "No configuration detected, generating factory default configuration..."
         generate_config factory ${CONFIG_DB_JSON}
-        try_merge_config_if_exists "${CONFIG_DB_JSON}" "${EXTRA_CONFIG_JSON}" || {
-          echo >&2 "Failed to merge ${EXTRA_CONFIG_JSON} into ${CONFIG_DB_JSON}; continuing without merging it."
+
+        local vendor_config; vendor_config="$(_try_find_vendor_config)" || {
+            echo >&2 "Could not find vendor config, will not attempt to merge."
         }
+
+        if [[ -n "${vendor_config}" ]]; then
+          try_merge_config_if_exists "${CONFIG_DB_JSON}" "${vendor_config}" || {
+            echo >&2 "Failed to merge ${vendor_config} into ${CONFIG_DB_JSON}; continuing without merging it."
+          }
+        fi
         reload_configdb ${CONFIG_DB_JSON}
     fi
 
