@@ -102,30 +102,48 @@ check_root() {
     fi
 }
 
+# Find out what slot we're running on in. In SONiC, print A or B depending on
+# which slot we're on. In SONIE, return an empty string.
+#
+# On error, return 1
+find_current_slot() {
+  if [ "${install_env}" != "sonic" ]; then
+    return 0
+  fi
+
+  local cand; for cand in A B; do
+    # search /proc/cmdline for image-A or image-B; if not present, that's not
+    # the current slot so skip it.
+    grep -q "loop=/[^/]*image-${cand}/" /proc/cmdline || continue
+
+    echo "${cand}"
+    return 0
+  done
+
+  # if we get here, we didn't find image-A or image-B, so give up and return an
+  # error.
+  log_error "Could not identify slot from /proc/cmdline!"
+  return 1
+}
+
 # Logic for A/B slot selection
 # 1. Default to A
 # 2. If running SONiC, check which slot is active and pick the other
 find_target_slot() {
-  local ret="A"
-
   if [ "${install_env}" != "sonic" ]; then
-    echo "${ret}";
+    echo "A"
     return 0
   fi
 
-  # Detect running slot from cmdline
-  # Expected format: loop=/image-A/... or loop=/image-B/...
-  if grep -q "loop=/[^/]*image-A/" /proc/cmdline; then
-      ret="B"
-  elif grep -q "loop=/[^/]*image-B/" /proc/cmdline; then
-      ret="A"
-  else
-      if [ -d "/host/image-A" ]; then
-          ret="B"
-      fi
-  fi
+  local cur_slot; cur_slot="$(find_current_slot)" || return 1
 
-  echo "${ret}"
+  case "${cur_slot}" in
+    A) echo "B"; return 0 ;;
+    B) echo "A"; return 0 ;;
+  esac
+
+  log_error "Detected cur slot as ${cur_slot}, expected A or B"
+  return 1
 }
 
 TARGET_HOST="/host"
@@ -243,7 +261,14 @@ main() {
     # take final partition size after platform installer.conf override
     demo_part_size=$ONIE_IMAGE_PART_SIZE
 
-    TARGET_SLOT="$(find_target_slot)"
+    # If TARGET_SLOT is nonzero, set slot_overridden=true; then, if
+    # slot_overridden is empty, then TARGET_SLOT was empty so set it to false.
+    # It has to be either 'true' or 'false' by the end.
+    local slot_overridden
+    slot_overridden="${TARGET_SLOT:+true}"
+    slot_overridden="${slot_overridden:-false}"
+
+    TARGET_SLOT="${TARGET_SLOT:-$(find_target_slot)}"
     case "${TARGET_SLOT}" in
       A|B) ;; # noop, valid.
       *)
@@ -251,6 +276,12 @@ main() {
         exit 1
         ;;
     esac
+
+    local current_slot; current_slot="$(find_current_slot)" || return 1
+    if [ "${current_slot}" = "${TARGET_SLOT}" ]; then
+      log_error "Refusing to install into active running slot ${current_slot}"
+      return 1
+    fi
 
     image_dir="image-$TARGET_SLOT"
     # Use SONIC_A / SONIC_B as label for A/B logic compatibility
@@ -502,7 +533,13 @@ main() {
             bootloader_menu_config_grub
             ;;
         systemd-boot)
-            [ "${install_env}" != build ] && bootloader_config_sdboot "${VAR_LOG_SIZE}"
+            if [ "${install_env}" != build ]; then
+              # If slot_overridden, then it was called on a system where
+              # overriding slots is supported, so we can pass along the -s arg.
+              bootloader_config_sdboot \
+                -v "${VAR_LOG_SIZE}" \
+                $("${slot_overridden}" && echo -s "${TARGET_SLOT}")
+            fi
             ;;
         uboot)
             bootloader_menu_config
