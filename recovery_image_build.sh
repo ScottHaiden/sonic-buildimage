@@ -688,6 +688,9 @@ main() {
         "rc.local_debug=y"
         "overlay_tmpfs=on"
         "tmpfs_size=16g"
+        # Always put this command line argument even though it's AMD specific;
+        # if we run on intel it will just be ignored
+        "amd_pstate=passive"
     )
     local final_cmdline="${cmdline_args[*]}"
 
