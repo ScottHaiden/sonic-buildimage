@@ -29,6 +29,12 @@ _trap_push true
 # Do not move this; it needs to match the regex /^image_version="(.*)"$/
 image_version="%%IMAGE_VERSION%%"
 
+# Magic string to signal to sonic-installer that this installer supports
+# slotwise install; this variable is not used in this script, but do not move
+# it, because sonic-installer checks for slotwise install support by searching
+# for a line matching `slotwise_install=supported`.
+slotwise_install=supported
+
 read_conf_file() {
     local conf_file=$1
     while IFS='=' read -r var value || [ -n "$var" ]
