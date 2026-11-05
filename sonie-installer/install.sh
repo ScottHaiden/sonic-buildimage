@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # shellcheck shell=ash
 #
 # Copyright (C) 2020      Marvell Inc
@@ -337,10 +337,18 @@ main() {
     fi
     export sonie_mnt=""
     local demo_mnt
-    if [ "${install_env}" = "sonie" ] || [ "${install_env}" = "onie" ] || [ "${install_env}" = "sonic" ]; then
+    if [ "${install_env}" = "sonie" ] || [ "${install_env}" = "onie" ]; then
         create_partition
         mount_partition
         demo_mnt="${sonie_mnt}"
+    elif [ "${install_env}" = "sonic" ]; then
+        if ! findfs PARTLABEL=XBOOTLDR >/dev/null; then
+            log_error "In SONiC but XBOOTLDR partition not found"
+            exit 1
+        fi
+        detect_block_device
+        demo_mnt="$(mktemp -d)"
+        mount PARTLABEL=XBOOTLDR "${demo_mnt}"
     else
         demo_mnt="build_raw_image_mnt"
         local demo_dev="${PWD}/%%OUTPUT_RAW_IMAGE%%"
@@ -353,38 +361,34 @@ main() {
 
     log_info "Installing SONIE to ${demo_mnt}"
 
-    if [ -z "${ONIE_INSTALLER_PAYLOAD:-}" ]; then
-         log_error "ONIE_INSTALLER_PAYLOAD is not set"
-         exit 1
-    fi
-
     # Try to find a zip payload in the script directory first
     local payload_zip
     payload_zip=$(find "${SCRIPT_DIR}" -maxdepth 1 -name "*.zip" | head -n 1)
 
-    if [ -n "${payload_zip}" ]; then
-        log_info "Found payload zip: ${payload_zip}"
-        unzip -o "${payload_zip}" -d "${demo_mnt}"
-    else
-        log_info "Attempting to unzip from installer payload: ${ONIE_INSTALLER_PAYLOAD}"
-        unzip -o "${ONIE_INSTALLER_PAYLOAD}" -d "${demo_mnt}"
+    if [ -z "${payload_zip}" ]; then
+      log_error "Could not find payload zip."
+      exit 1
     fi
+
+    log_info "Found payload zip: ${payload_zip}"
+    unzip -o "${payload_zip}" -d "${demo_mnt}"
 
     # Verify SONIE payload extraction
     local sonie_efi="${demo_mnt}/sonie-${sonic_asic_platform:-$onie_platform}.efi"
     if [ ! -f "${sonie_efi}" ]; then
         # Try to find any .efi file if exact name differs
         local efi_found
-        efi_found=$(find "${demo_mnt}" -maxdepth 1 -name "*.efi" | head -n 1)
+        efi_found=$(find "${demo_mnt}" -maxdepth 1 -name "sonie*.efi" -type f -print -quit)
         if [ -z "${efi_found}" ]; then
              log_error "SONIE payload verification failed: sonie-${sonic_asic_platform:-$onie_platform}.efi not found in ${demo_mnt}"
              ls -l "${demo_mnt}" >&2
              log_warn "Proceeding but payload seems missing."
         else
              log_info "Found EFI payload: ${efi_found}"
+             sonie_efi="${efi_found}"
         fi
     else
-        log_info "Verified payload: ${demo_mnt}/sonie-${sonic_asic_platform:-$onie_platform}.efi"
+        log_info "Verified payload: ${sonie_efi}"
     fi
 
     # ESP Installation
@@ -392,11 +396,11 @@ main() {
     if [ "${install_env}" != "build" ]; then
         # man bootctl (install): "The boot loader is then added to the top of
         # the firmware's boot loader list". So, we install ESP 2nd to have it 1st.
-        local p=$(dp_num_by_name $blk_dev "ESP_BACKUP")
+        local p=$(dp_num_by_name "${blk_dev}" "ESP_BACKUP")
         if [ -n "$p" ]; then
            install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}" $p
         fi
-        p=$(dp_num_by_name $blk_dev "ESP")
+        p=$(dp_num_by_name "${blk_dev}" "ESP")
         install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}" ${p:?}
     fi
 

@@ -69,7 +69,6 @@ if [ ! -x "$installer_script" ]; then
     exit 127
 fi
 
-export ONIE_INSTALLER_PAYLOAD="$archive_path"
 "$installer_script"
 rc="$?"
 
