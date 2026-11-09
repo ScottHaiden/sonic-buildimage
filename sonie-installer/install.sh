@@ -8,7 +8,6 @@
 # SPDX-License-Identifier: GPL-2.0
 
 set -e
-set -x
 
 export PATH=$PATH:/sbin:/usr/sbin
 
@@ -391,9 +390,10 @@ main() {
         log_info "Verified payload: ${sonie_efi}"
     fi
 
-    # ESP Installation
-    # Skip in build mode as it typically doesn't have a physical block device associated
-    if [ "${install_env}" != "build" ]; then
+    # Bootloader Installation
+    # Skip in build mode as it typically doesn't have a physical block device associated.
+    # In SONiC mode, do not modify ESP; only configure the XBOOTLDR SONIE entry.
+    if [ "${install_env}" = "onie" ] || [ "${install_env}" = "sonie" ]; then
         # man bootctl (install): "The boot loader is then added to the top of
         # the firmware's boot loader list". So, we install ESP 2nd to have it 1st.
         local p=$(dp_num_by_name "${blk_dev}" "ESP_BACKUP")
@@ -402,6 +402,8 @@ main() {
         fi
         p=$(dp_num_by_name "${blk_dev}" "ESP")
         install_esp_bootloader "${blk_dev}" "${demo_mnt}" "${bootloader}" "${sonie_efi}" ${p:?}
+    elif [ "${install_env}" = "sonic" ] && [ "${bootloader}" = "systemd-boot" ]; then
+        install_systemd_to_xbootldr "${demo_mnt}" "${sonie_efi}" "${image_version}"
     fi
 
     # Ensure XBOOTLDR is mounted at /host and /boot for subsequent installers (sonic-installer)

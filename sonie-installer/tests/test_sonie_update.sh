@@ -145,6 +145,8 @@ run_test_case() {
         # Setup mocks with dynamic environment
         setup_mocks() {
             export install_env="${test_env_name}"
+            export TARGET_BOOTLOADER="grub"
+            export SCRIPT_DIR="${MOCK_DIR}"
             # Default to sonie-like behavior for other vars unless specified
             export is_ram_root=1
             export is_onie=0
@@ -172,6 +174,9 @@ run_test_case() {
             read_conf_file() { :; }
             _trap_push() { :; }
             trap_push() { :; }
+            dp_num_by_name() {
+                if [ "$2" = "ESP" ]; then echo "1"; fi
+            }
 
             # Mock ESP content
             command mkdir -p "${MOCK_DIR}/tmp_mount/EFI/SONiC-OS"
@@ -182,7 +187,7 @@ run_test_case() {
             mount() { echo "MOCK: mount $*"; }
             umount() { echo "MOCK: umount $*"; }
             mkdir() {
-                if [[ "$*" == *"/host"* ]] || [[ "$*" == *"/boot"* ]]; then
+                if [[ "$*" == *"/host"* ]] || [[ "$*" == *"/boot"* ]] || [[ "$*" == *"/efi"* ]]; then
                      echo "MOCK: mkdir $* (simulated)"
                      return 0
                 fi
@@ -261,7 +266,7 @@ run_test_case() {
 
         # Create a dummy UKI so find finds it
         command mkdir -p "${MOCK_DIR}/mnt"
-        touch "${MOCK_DIR}/mnt/linux.efi"
+        touch "${MOCK_DIR}/mnt/sonie-test_onie_platform.efi"
 
         # Seed existing grub.cfg with SONiC entries for merging test
         command mkdir -p "${MOCK_DIR}/mnt/grub"
@@ -300,7 +305,7 @@ EOF
              echo "PASS: grub.cfg contains SONIE"
         else
              echo "FAIL: grub.cfg missing SONIE"
-             # exit 1
+             exit 1
         fi
 
         local order
@@ -309,16 +314,121 @@ EOF
              echo "PASS: Order is correct: $order"
         else
              echo "FAIL: Order incorrect: $order"
+             rm -rf "${MOCK_DIR}"
              exit 1
         fi
-    )
+        rm -rf "${MOCK_DIR}"
+    ) || exit 1
+}
+
+run_sonic_test_case() {
+    echo "----------------------------------------------------------------"
+    echo "Running Test Case: Env=sonic, Expect XBOOTLDR update only (no ESP changes)"
+    echo "----------------------------------------------------------------"
+
+    (
+        MOCK_DIR=$(command mktemp -d)
+        trap 'rm -rf "${MOCK_DIR}"' EXIT
+
+        . "${INSTALLER_ROOT}/default_platform.conf"
+        # shellcheck source=/dev/null
+        . "${TEMP_SCRIPT}"
+
+        export install_env="sonic"
+        export TARGET_BOOTLOADER="systemd-boot"
+        export SCRIPT_DIR="${MOCK_DIR}"
+        export image_version="20261110.01"
+        export is_ram_root=0
+        export is_onie=0
+        export platform="test_sonie_platform"
+        export onie_platform="test_onie_platform"
+        export blk_dev="/dev/mockblk"
+
+        touch "${MOCK_DIR}/payload.zip"
+        command mkdir -p "${MOCK_DIR}/tmp_mount"
+        touch "${MOCK_DIR}/tmp_mount/sonie-test_onie_platform.efi"
+
+        log_info() { echo "INFO: $*"; }
+        log_warn() { echo "WARN: $*"; }
+        log_error() { echo "ERROR: $*"; }
+
+        read_conf_file() { :; }
+        _trap_push() { :; }
+        trap_push() { :; }
+        findfs() { return 0; }
+
+        mount() { echo "MOCK: mount $*"; }
+        umount() { echo "MOCK: umount $*"; }
+        mkdir() {
+            if [[ "$*" == *"/host"* ]] || [[ "$*" == *"/boot"* ]] || [[ "$*" == *"/efi"* ]]; then
+                echo "MOCK: mkdir $* (simulated)"
+                return 0
+            fi
+            command mkdir "$@"
+            echo "MOCK: mkdir $*"
+        }
+        rmdir() { command rm -rf "$@"; echo "MOCK: rmdir $*"; }
+        mountpoint() { return 1; }
+        mktemp() {
+            if [[ "$*" == "-d" ]]; then
+                command mkdir -p "${MOCK_DIR}/tmp_mount"
+                echo "${MOCK_DIR}/tmp_mount"
+            else
+                touch "${MOCK_DIR}/tmp_file"
+                echo "${MOCK_DIR}/tmp_file"
+            fi
+        }
+        id() { echo 0; }
+        unzip() { echo "MOCK: unzip $*"; }
+
+        detect_environment() {
+            export install_env="sonic"
+            echo "MOCK: detect_environment set install_env=sonic"
+        }
+        detect_block_device() {
+            export blk_dev="/dev/mockblk"
+            echo "MOCK: detect_block_device set blk_dev=$blk_dev"
+        }
+        load_configs() { :; }
+        check_root() { :; }
+        detect_machine_conf() { :; }
+        check_asic_platform() { :; }
+        create_partition() {
+            echo "FAIL: create_partition should not be called in sonic"
+            exit 1
+        }
+        install_esp_bootloader() {
+            echo "FAIL: install_esp_bootloader should not be called in sonic"
+            exit 1
+        }
+
+        cd "${INSTALLER_ROOT}" || exit 1
+        main
+
+        local conf_file="${MOCK_DIR}/tmp_mount/loader/entries/sonie+1-0.conf"
+        if [ ! -f "${conf_file}" ]; then
+            echo "FAIL: ${conf_file} was not created"
+            exit 1
+        fi
+        if ! grep -Fxq "version 20261110.01" "${conf_file}"; then
+            echo "FAIL: ${conf_file} missing expected version"
+            exit 1
+        fi
+        if ! grep -Fxq "linux /sonie-test_onie_platform.efi" "${conf_file}"; then
+            echo "FAIL: ${conf_file} missing expected linux payload"
+            rm -rf "${MOCK_DIR}"
+            exit 1
+        fi
+        rm -rf "${MOCK_DIR}"
+        echo "PASS: sonic environment updated XBOOTLDR entry without touching ESP"
+    ) || exit 1
 }
 
 # Run tests for all environments
 # sonie: expects NO --no-nvram
-# sonic: expects --no-nvram
 # onie: expects --no-nvram
+# sonic: expects XBOOTLDR entry update without touching ESP
 
 run_test_case "sonie" "no"
-run_test_case "sonic" "yes"
+run_sonic_test_case
 run_test_case "onie" "yes"

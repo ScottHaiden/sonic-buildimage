@@ -8,6 +8,13 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
 DEFAULT_PLATFORM_CONF="${SCRIPT_DIR}/../default_platform.conf"
 
+# Source shared installer utilities
+. "${SCRIPT_DIR}/../utils.sh"
+. "${SCRIPT_DIR}/../dplib.sh"
+
+# Default EFI partition size in MB
+efi_part_size=4096
+
 # Mocks
 mock_files=()
 
@@ -89,9 +96,24 @@ mkfs.ext4() {
   return 0
 }
 
-# Mock for mktemp command
-mktemp() {
-  echo "/tmp/mock_temp_dir"
+# Mock for mkfs.vfat command
+mkfs.vfat() {
+  return 0
+}
+
+# Mock for wipefs command
+wipefs() {
+  return 0
+}
+
+# Mock for fatlabel command
+fatlabel() {
+  return 0
+}
+
+# Mock for e2label command
+e2label() {
+  return 0
 }
 
 # Mock for mount command
@@ -123,13 +145,13 @@ log_warn() {
   echo "WARN: $*" >&2
 }
 
-# Export all mocks so they are available in subshells (essential for tests sourcing scripts)
-export -f cat grep cut blkid sgdisk partprobe mkfs.ext4 mktemp mount umount trap_push grub-install log_info log_warn partprobe_safe
-
 # Mock partprobe_safe
 partprobe_safe() {
   echo "partprobe_safe $*"
 }
+
+# Export all mocks so they are available in subshells (essential for tests sourcing scripts)
+export -f cat grep cut blkid sgdisk partprobe mkfs.ext4 mkfs.vfat wipefs fatlabel e2label mount umount trap_push grub-install log_info log_warn partprobe_safe
 
 # --- Tests ---
 
@@ -200,91 +222,6 @@ test_init_console_settings_custom() {
        echo "FAIL: Expected CONSOLE_SPEED=115200, got ${CONSOLE_SPEED}"
        exit 1
     fi
-  ); then
-    echo "PASS"
-  else
-    echo "FAILED"
-    exit 1
-  fi
-}
-#######################################
-# Verifies dp_find_device_from_partdev logic using mocked sysfs.
-# Globals:
-#   DEFAULT_PLATFORM_CONF
-# Arguments:
-#   None
-# Returns:
-#   0 on success, exits on failure
-#######################################
-test_find_device_from_partdev() {
-  echo "test_find_device_from_partdev..."
-  if (
-    source "${DEFAULT_PLATFORM_CONF}"
-
-    # Create mock sysfs structure
-    local mock_sys
-    mock_sys=$(mktemp -d)
-
-    # Structure: [SYSFS_BASE]/nvme0n1p1 -> pointing to parent logic
-    # Real sysfs: /sys/class/block/nvme0n1p1 -> ../../devices/virtual/nvme0n1/nvme0n1p1
-    # Function Logic: cd [SYSFS_BASE]/nvme0n1p1; cd ..; echo ${PWD##*/}
-    # So we need: [SYSFS_BASE]/nvme0n1p1 to be a directory inside a parent directory named 'nvme0n1'
-
-    mkdir -p "${mock_sys}/nvme0n1/nvme0n1p1"
-
-    # So to mock this:
-    # 1. Create a directory named 'nvme0n1' (the parent).
-    # 2. Create the child directory inside it 'nvme0n1/nvme0n1p1' (the real target).
-    # 3. Create 'sys_base' directory.
-    # 4. Create a SYMLINK in 'sys_base/nvme0n1p1' pointing to '.../nvme0n1/nvme0n1p1'.
-
-    local true_parent="${mock_sys}/devices/nvme0n1"
-    mkdir -p "${true_parent}/nvme0n1p1"
-
-    local sys_base="${mock_sys}/class/block"
-    mkdir -p "${sys_base}"
-    ln -s "${true_parent}/nvme0n1p1" "${sys_base}/nvme0n1p1"
-
-    export SYSFS_BASE="${sys_base}"
-
-    res=$(dp_find_device_from_partdev "/dev/nvme0n1p1")
-
-    if [[ "$res" != "/dev/nvme0n1" ]]; then
-       echo "FAIL: Expected /dev/nvme0n1 for partdev nvme0n1p1, got $res"
-       exit 1
-    fi
-
-    rm -rf "${mock_sys}"
-  ); then
-    echo "PASS"
-  else
-    echo "FAILED"
-    exit 1
-  fi
-}
-
-#######################################
-# Verifies that dp_make_partition_dev correctly handles suffix logic.
-# Globals:
-#   DEFAULT_PLATFORM_CONF
-# Arguments:
-#   None
-# Returns:
-#   0 on success, exits on failure
-#######################################
-test_make_partition_dev() {
-  echo "test_make_partition_dev..."
-  if (
-    source "${DEFAULT_PLATFORM_CONF}"
-
-    res=$(dp_make_partition_dev "/dev/nvme0n1" "1")
-    if [[ "$res" != "/dev/nvme0n1p1" ]]; then echo "FAIL: nvme0n1 -> $res"; exit 1; fi
-
-    res=$(dp_make_partition_dev "/dev/sda" "1")
-    if [[ "$res" != "/dev/sda1" ]]; then echo "FAIL: sda -> $res"; exit 1; fi
-
-    res=$(dp_make_partition_dev "/dev/loop0" "2")
-    if [[ "$res" != "/dev/loop0p2" ]]; then echo "FAIL: loop0 -> $res"; exit 1; fi
   ); then
     echo "PASS"
   else
@@ -650,14 +587,15 @@ test_ensure_esp_partition() {
     source "${DEFAULT_PLATFORM_CONF}"
     sgdisk() {
       if [[ "$1" == "-p" ]]; then
-        echo "1 2048 4096 200MB EF00 EFI System"
+        echo "1 2048 4096 200MB EF00 ESP"
+        echo "2 4097 8192 200MB EF00 ESP_BACKUP"
       fi
     }
     export -f sgdisk
 
     ensure_esp_partition "/dev/sda"
   )
-  if [[ "$output" != *"ESP found at partition 1"* ]]; then
+  if [[ "$output" != *"ESP no. 1 found at partition 1"* ]]; then
     echo "FAIL: Case 1 (ESP exists) failed. Output: $output"
     exit 1
   fi
@@ -670,7 +608,7 @@ test_ensure_esp_partition() {
         local cmd="$1"
         if [[ "$cmd" == "-p" ]]; then
              # No EF00
-             echo "2 4096 8192 100MB 8300 Linux"
+             echo "3 4096 8192 100MB 8300 Linux"
         elif [[ "$cmd" == "-n" ]]; then
              echo "Creating partition 1..."
         fi
@@ -678,19 +616,14 @@ test_ensure_esp_partition() {
     partprobe_safe() { echo "partprobe $*"; }
     export -f sgdisk partprobe_safe dp_make_partition_dev
 
-    # Mock mkfs.vfat executable
-    mkdir -p /tmp/mock_bin
-    echo '#!/bin/sh' > /tmp/mock_bin/mkfs.vfat
-    echo 'echo "mkfs.vfat $*"' >> /tmp/mock_bin/mkfs.vfat
-    chmod +x /tmp/mock_bin/mkfs.vfat
-    export PATH="/tmp/mock_bin:$PATH"
+    # Mock mkfs.vfat function
+    mkfs.vfat() { echo "mkfs.vfat $*"; }
+    export -f mkfs.vfat
 
     ensure_esp_partition "/dev/sda"
   )
 
-  rm -rf /tmp/mock_bin
-
-  if [[ "$output" != *"ESP not found"* ]]; then echo "FAIL Case 2: Missed ESP not found check. Output: $output"; exit 1; fi
+  if [[ "$output" != *"ESP no. 1 (ESP) not found"* ]]; then echo "FAIL Case 2: Missed ESP not found check. Output: $output"; exit 1; fi
   if [[ "$output" != *"Creating partition 1..."* ]]; then echo "FAIL Case 2: Did not create partition. Output: $output"; exit 1; fi
   if [[ "$output" != *"mkfs.vfat -F 32 -n ESP /dev/sda1"* ]]; then echo "FAIL Case 2: Did not format ESP. Output: $output"; exit 1; fi
 
@@ -941,13 +874,62 @@ test_install_grub_to_esp() {
 }
 
 #######################################
+# Verifies install_systemd_to_xbootldr creates sonie+1-0.conf in XBOOTLDR
+# and removes stale sonie*.conf entries without touching ESP.
+#######################################
+test_install_systemd_to_xbootldr() {
+  echo "test_install_systemd_to_xbootldr..."
+
+  local mock_xbootldr
+  mock_xbootldr=$(mktemp -d)
+  mkdir -p "${mock_xbootldr}/loader/entries"
+
+  local mock_efi="${mock_xbootldr}/sonie-broadcom.efi"
+  touch "${mock_efi}"
+  touch "${mock_xbootldr}/loader/entries/sonie+0-1.conf"
+
+  (
+    source "${DEFAULT_PLATFORM_CONF}"
+    log_info() { echo "INFO: $*"; }
+    log_error() { echo "ERROR: $*"; }
+    install_systemd_to_xbootldr "${mock_xbootldr}" "${mock_efi}" "cool-version"
+  )
+
+  local error=""
+
+  if [ -f "${mock_xbootldr}/loader/entries/sonie+0-1.conf" ]; then
+    error="${error:-FAIL: Stale sonie+0-1.conf was not removed}"
+  fi
+
+  local conf_file="${mock_xbootldr}/loader/entries/sonie+1-0.conf"
+  if [ ! -f "${conf_file}" ]; then
+    error="${error:-FAIL: ${conf_file} was not created}"
+  fi
+
+  if ! grep -Fxq "linux /sonie-broadcom.efi" "${conf_file}"; then
+    error="${error:-FAIL: ${conf_file} missing expected linux line. Content: $(cat "${conf_file}")}"
+  fi
+
+  if ! grep -Fxq "version cool-version" "${conf_file}"; then
+    error="${error:-FAIL: ${conf_file} missing version. Content: $(cat "${conf_file}")}"
+  fi
+
+  rm -rf "${mock_xbootldr}"
+
+  if [ -n "${error}" ]; then
+    echo "${error}"
+    exit 1
+  fi
+
+  echo "PASS"
+}
+
+#######################################
 # Main test harness execution.
 #######################################
 main() {
   test_init_console_settings_defaults
   test_init_console_settings_custom
-  test_find_device_from_partdev
-  test_make_partition_dev
   test_disk_needs_formatting
   test_create_partition_onie_dev
   test_create_sonie_gpt_partition_logic
@@ -955,11 +937,9 @@ main() {
   test_create_partition_sonie
   test_create_partition_sonic
   test_create_sonie_uefi_partition_cleanup
-  test_create_sonie_uefi_partition_cleanup
   test_install_grub_to_esp
+  test_install_systemd_to_xbootldr
   test_ensure_esp_partition
-
-  rm -f /tmp/mock_temp_dir
 }
 
 main "$@"

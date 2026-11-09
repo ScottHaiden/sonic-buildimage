@@ -100,6 +100,22 @@ install_systemd_service() {
 }
 
 #######################################
+# Prevent the unit from running by masking it in /etc/systemd/system
+#
+# Creates a symlink to /dev/null at /etc/systemd/system/${unit_name}. This tells
+# systemd that it should not run the unit even if it's marked as a dependency
+# elsewhere.
+#######################################
+mask_systemd_service() {
+  local -r etc_systemd_system="${FILESYSTEM_ROOT?}/etc/systemd/system"
+
+  [[ "$#" -eq 1 ]] || return 2
+  local unit_name="$1"
+
+  sudo ln -fs /dev/null "${etc_systemd_system}/${unit_name}"
+}
+
+#######################################
 # Builds the initramfs from the filesystem root.
 # Globals:
 #   FILESYSTEM_ROOT
@@ -134,7 +150,7 @@ build_initramfs() {
         install_systemd_service "${boot_control_dir}/sonic-boot-next.service" -w shutdown -w reboot
         ;;
       systemd-boot)
-        true
+        mask_systemd_service systemd-bless-boot.service
         ;;
       *)
         exit 1

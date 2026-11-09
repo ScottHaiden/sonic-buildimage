@@ -12,7 +12,9 @@ set -u
 # Constants
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly TEST_DIR
-readonly INSTALL_SCRIPT="${TEST_DIR}/../install.sh"
+INSTALLER_DIR="$(cd "${TEST_DIR}/.." && pwd)"
+readonly INSTALLER_DIR
+readonly INSTALL_SCRIPT="${INSTALLER_DIR}/install.sh"
 TEMP_SCRIPT="$(mktemp)"
 readonly TEMP_SCRIPT
 
@@ -22,6 +24,8 @@ trap 'rm -f "${TEMP_SCRIPT}"' EXIT
 # Strip the execution of main() from the end of the script so we can source it
 # We assume the last line is 'main "$@"'
 sed '$d' "${INSTALL_SCRIPT}" > "${TEMP_SCRIPT}"
+sed -i 's|SCRIPT_DIR="\$(cd "\${0%/\*}" && pwd)"|SCRIPT_DIR="${SCRIPT_DIR:-$(cd "${0%/*}" \&\& pwd)}"|' "${TEMP_SCRIPT}"
+sed -i 's|SCRIPT_DIR="\$(pwd)"|SCRIPT_DIR="${SCRIPT_DIR:-$(pwd)}"|' "${TEMP_SCRIPT}"
 
 #######################################
 # Sets up the mock environment for testing.
@@ -44,7 +48,7 @@ setup_mocks() {
     export is_onie=0
     export platform="test_platform"
     export onie_platform="test_onie_platform"
-    export SCRIPT_DIR="${TEST_DIR}"
+    export SCRIPT_DIR="${INSTALLER_DIR}"
 
     # shellcheck disable=SC2329
     {
@@ -55,6 +59,7 @@ setup_mocks() {
 
         # Mock file readers/sourcing
         read_conf_file() { :; }
+        trap_push() { :; }
 
         # Mock commands
         mount() { echo "mount $*"; }
@@ -79,6 +84,11 @@ setup_mocks() {
 source_script() {
     # shellcheck source=/dev/null
     . "${TEMP_SCRIPT}"
+
+    # Re-apply logging mocks after utils.sh is sourced by install.sh
+    log_info() { echo "INFO: $*"; }
+    log_warn() { echo "WARN: $*"; }
+    log_error() { echo "ERROR: $*"; }
 }
 
 # --- Tests ---
@@ -112,7 +122,7 @@ test_detect_environment_onie() {
             exit 1
         fi
         echo "PASS"
-    )
+    ) || exit 1
 }
 
 #######################################
@@ -145,7 +155,7 @@ test_detect_environment_sonie_ram() {
             exit 1
         fi
         echo "PASS"
-    )
+    ) || exit 1
 }
 
 #######################################
@@ -174,7 +184,7 @@ test_detect_environment_sonic() {
         else
              echo "PASS"
         fi
-    )
+    ) || exit 1
 }
 
 #######################################
@@ -194,7 +204,7 @@ test_check_root_pass() {
         source_script
         check_root
         echo "PASS"
-    )
+    ) || exit 1
 }
 
 #######################################
@@ -283,19 +293,22 @@ test_install_esp_bootloader() {
     echo "test_install_esp_bootloader..."
     (
         setup_mocks
+        source_script
 
-        # Mock dp_make_partition_dev
+        # Mock dp_make_partition_dev AFTER sourcing (since install.sh sources dplib.sh)
         dp_make_partition_dev() { echo "${1}p${2}"; }
 
         # Mock install_grub_to_esp
         install_grub_to_esp() {
-            echo "CALLED_install_grub_to_esp dev=$1 esp=$2 mnt=$3"
+            echo "CALLED_install_grub_to_esp dev=$1 esp=$2 mnt=$3 efi=$4"
         }
 
-        source_script
+        local mock_efi
+        mock_efi="$(command mktemp)"
 
         local output
-        output=$(install_esp_bootloader "/dev/mockblk" "/mock/mnt")
+        output=$(install_esp_bootloader "/dev/mockblk" "/mock/mnt" "grub" "${mock_efi}" 1)
+        rm -f "${mock_efi}"
 
         if [[ "$output" != *"CALLED_install_grub_to_esp dev=/dev/mockblk"* ]]; then
             echo "FAIL: Function not called correctly. Output: $output"
@@ -308,7 +321,7 @@ test_install_esp_bootloader() {
         fi
 
         echo "PASS"
-    )
+    ) || exit 1
 }
 
 # Run tests
@@ -329,7 +342,6 @@ test_load_configs() {
         # 1. Setup specific test environment
         # Use 'command mktemp' to bypass the 'mktemp' mock defined in setup_mocks
         TEST_CONFIG_DIR="$(command mktemp -d)"
-        export SCRIPT_DIR="${TEST_CONFIG_DIR}"
 
         # Create dummy config files
         # machine.conf (should be read by read_conf_file)
@@ -351,7 +363,7 @@ test_load_configs() {
             fi
         }
 
-        # Re-export SCRIPT_DIR after sourcing
+        # Re-export SCRIPT_DIR after sourcing so load_configs reads from TEST_CONFIG_DIR
         export SCRIPT_DIR="${TEST_CONFIG_DIR}"
 
         # Run function under test
@@ -380,7 +392,7 @@ test_load_configs() {
         # Cleanup
         rm -rf "${TEST_CONFIG_DIR}"
         echo "PASS"
-    )
+    ) || exit 1
 }
 
 # Run tests
