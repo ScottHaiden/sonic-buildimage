@@ -158,7 +158,7 @@ TARGET_HOST="/host"
 # Globals:
 #   blk_dev (output)
 is_multipartition_scheme() {
-  [ -n "$blk_dev" ] || detect_block_device
+  [ -n "$blk_dev" ] || detect_block_device || return 1
   is_multipart "$blk_dev"
 }
 
