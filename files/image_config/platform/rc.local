@@ -595,7 +595,7 @@ mount_xbootldr() {
     local dev
 
     local xbootldr_dev
-    xbootldr_dev="$(find_partition "${xbootldr_guid}" "XBOOTLDR" "SONIE-OS" "SONIE")"
+    xbootldr_dev="$(find_partition "${xbootldr_guid}" "XBOOTLDR" "SONIE-OS" "SONIE" "ONIE-BOOT")"
 
     # If xbootldr wasn't found by GUID or label, do the grub fallback
     if [ -z "$xbootldr_dev" ]; then
