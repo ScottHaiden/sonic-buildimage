@@ -672,20 +672,24 @@ detect_and_mount_boot_partitions() {
             udevadm settle --timeout=10 || true
         fi
 
-        # Manual wait loop for ESP partition (max 10s)
-        # This ensures QEMU/Hypervisor disks are fully probed before we continue
-        echo "Waiting for ESP partition..."
-        local i
-        for i in $(seq 1 10); do
-            # check if blkid finds anything relevant
-            if blkid | grep -q -E "ESP|${ESP_GUID}"; then
-                echo "ESP partition detected."
-                break
-            fi
-            sleep 1
-        done
+        if [ -d /sys/firmware/efi ]; then
+            # Manual wait loop for ESP partition (max 10s)
+            # This ensures QEMU/Hypervisor disks are fully probed before we continue
+            echo "Waiting for ESP partition..."
+            local i
+            for i in $(seq 1 10); do
+                # check if blkid finds anything relevant
+                if blkid | grep -q -E "ESP|${ESP_GUID}"; then
+                    echo "ESP partition detected."
+                    break
+                fi
+                sleep 1
+            done
 
-        mount_esp
+            mount_esp
+        else
+            echo "Non-UEFI boot detected, skipping ESP wait and mount."
+        fi
         mount_xbootldr
     fi
 }
