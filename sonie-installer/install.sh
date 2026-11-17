@@ -334,6 +334,22 @@ main() {
     if [ -r "${SCRIPT_DIR}/platform.conf" ]; then
         . "${SCRIPT_DIR}/platform.conf"
     fi
+    # Find payload zip before modifying any partitions.
+    local payload_zip
+    payload_zip="$(find "${SCRIPT_DIR}" -maxdepth 1 -name "*.zip" -print -quit)"
+
+    if [ -z "${payload_zip}" ]; then
+      log_error "Could not find payload zip."
+      exit 1
+    fi
+    log_info "Found payload zip: ${payload_zip}"
+
+    # Fail before touching any partition if Secure Boot is enabled and the
+    # bundled SONIE EFI image would not boot under the enrolled keys.
+    if [ "${install_env}" != "build" ] && secure_boot_enabled; then
+        verify_zip_efi_secure_boot "${payload_zip}" "sonie*.efi" || exit 1
+    fi
+
     export sonie_mnt=""
     local demo_mnt
     if [ "${install_env}" = "sonie" ] || [ "${install_env}" = "onie" ]; then
@@ -359,17 +375,6 @@ main() {
     fi
 
     log_info "Installing SONIE to ${demo_mnt}"
-
-    # Try to find a zip payload in the script directory first
-    local payload_zip
-    payload_zip=$(find "${SCRIPT_DIR}" -maxdepth 1 -name "*.zip" | head -n 1)
-
-    if [ -z "${payload_zip}" ]; then
-      log_error "Could not find payload zip."
-      exit 1
-    fi
-
-    log_info "Found payload zip: ${payload_zip}"
     unzip -o "${payload_zip}" -d "${demo_mnt}"
 
     # Verify SONIE payload extraction

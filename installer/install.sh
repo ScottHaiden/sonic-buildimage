@@ -319,6 +319,12 @@ main() {
         ;;
     esac
 
+    # Fail before touching any partition if Secure Boot is enabled and the
+    # bundled kernel would not boot under the enrolled keys.
+    if [ "${install_env}" != "build" ] && secure_boot_enabled; then
+        verify_zip_efi_secure_boot "${INSTALLER_PAYLOAD}" "boot/vmlinuz-*" || exit 1
+    fi
+
     if [ "$install_env" = "onie" ] || [ "$install_env" = "sonie" ]; then
         # Create/format the flash
         create_partition

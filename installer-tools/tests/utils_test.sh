@@ -421,6 +421,309 @@ test_partprobe_safe() {
 #######################################
 # Main test harness execution.
 #######################################
+# Helper: writes a mock UEFI efivar file with a 4-byte attribute header.
+write_mock_efivar() {
+    local path="$1"
+    shift
+    printf '\006\000\000\000' > "${path}"
+    if [ "$#" -gt 0 ]; then
+        # shellcheck disable=SC2059
+        printf "$@" >> "${path}"
+    fi
+}
+
+test_secure_boot_enabled_body() {
+    local tmp
+    tmp="$(mktemp -d)"
+    local sb_file="${tmp}/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+    # Missing file -> disabled
+    if efivars_path="${tmp}" secure_boot_enabled; then
+        echo "FAIL: should return 1 when SecureBoot efivar is missing"
+        exit 1
+    fi
+
+    # Value 0 -> disabled
+    write_mock_efivar "${sb_file}" '\000'
+    if efivars_path="${tmp}" secure_boot_enabled; then
+        echo "FAIL: should return 1 when SecureBoot efivar is 0"
+        exit 1
+    fi
+
+    # Truncated (only 4-byte header) -> disabled
+    write_mock_efivar "${sb_file}"
+    if efivars_path="${tmp}" secure_boot_enabled; then
+        echo "FAIL: should return 1 when SecureBoot efivar is truncated"
+        exit 1
+    fi
+
+    # Value 1 -> enabled
+    write_mock_efivar "${sb_file}" '\001'
+    if ! efivars_path="${tmp}" secure_boot_enabled; then
+        echo "FAIL: should return 0 when SecureBoot efivar is 1"
+        exit 1
+    fi
+
+    rm -rf "${tmp}"
+}
+
+test_secure_boot_enabled() {
+    run_test_case "test_secure_boot_enabled" test_secure_boot_enabled_body
+}
+
+test_verify_efi_secure_boot_errors_body() {
+    local tmp
+    tmp="$(mktemp -d)"
+    local bin="${tmp}/vmlinuz"
+    local db_file="${tmp}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+
+    touch "${bin}"
+    # Missing required tool
+    if PATH=/nonexistent efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: should fail when verification tools are missing"; exit 1
+    fi
+    grep -q "sig-list-to-certs" "${ERROR_LOG}" || { echo "FAIL: expected missing tool error"; exit 1; }
+
+    # Stub tools for remaining error checks
+    sig-list-to-certs() { return 0; }
+    hash-to-efi-sig-list() { return 0; }
+    openssl() { return 0; }
+    sbverify() { return 0; }
+
+    # Missing target binary
+    rm -f "${bin}"
+    if efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: should fail when target binary is missing"; exit 1
+    fi
+
+    # Missing db efivar
+    touch "${bin}"
+    if efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: should fail when db efivar is missing"; exit 1
+    fi
+
+    # Empty db efivar (4-byte header only)
+    write_mock_efivar "${db_file}"
+    if efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: should fail when db efivar is empty"; exit 1
+    fi
+
+    rm -rf "${tmp}"
+}
+
+test_verify_efi_secure_boot_errors() {
+    run_test_case "test_verify_efi_secure_boot_errors" test_verify_efi_secure_boot_errors_body
+}
+
+test_verify_efi_secure_boot_mocked_body() {
+    local tmp
+    tmp="$(mktemp -d)"
+    local bin="${tmp}/vmlinuz"
+    local db_file="${tmp}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    local dbx_file="${tmp}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    local calls="${tmp}/calls"
+    touch "${bin}"
+    write_mock_efivar "${db_file}" 'MOCK_DB_ESL'
+
+    SBVERIFY_DB_RC=0
+    SBVERIFY_DBX_RC=1
+    hash-to-efi-sig-list() { return 0; }
+    sig-list-to-certs() {
+        case "$2" in
+            */db/e)  printf 'D0' > "$2-0.der"; printf 'D1' > "$2-1.der" ;;
+            */dbx/e) printf 'R0' > "$2-0.der" ;;
+        esac
+    }
+    openssl() {
+        while [ "$#" -gt 0 ]; do
+            [ "$1" = "-out" ] && { printf 'PEM' > "$2"; return 0; }
+            shift
+        done
+    }
+    sbverify() {
+        echo "sbverify $*" >> "${calls}"
+        case "$*" in
+            */dbx/*) return "${SBVERIFY_DBX_RC}" ;;
+            *) return "${SBVERIFY_DB_RC}" ;;
+        esac
+    }
+
+    # Single sbverify call with all db certs
+    : > "${calls}"
+    efivars_path="${tmp}" verify_efi_secure_boot "${bin}" ||
+        { echo "FAIL: expected verify_efi_secure_boot to pass"; exit 1; }
+    assert_equal "1" "$(wc -l < "${calls}" | tr -d ' ')" \
+        "sbverify should be invoked once with all db certs"
+    grep -q -- "--cert .*/db/e-0.pem --cert .*/db/e-1.pem ${bin}" "${calls}" ||
+        { echo "FAIL: expected both db certs passed to sbverify: $(cat "${calls}")"; exit 1; }
+
+    # Fails when sbverify rejects
+    SBVERIFY_DB_RC=1
+    if efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: expected failure when sbverify fails"; exit 1
+    fi
+
+    # dbx revocation overrides db
+    SBVERIFY_DB_RC=0
+    SBVERIFY_DBX_RC=0
+    write_mock_efivar "${dbx_file}" 'MOCK_DBX_ESL'
+    : > "${ERROR_LOG}"
+    if efivars_path="${tmp}" verify_efi_secure_boot "${bin}"; then
+        echo "FAIL: expected failure when revoked in dbx"; exit 1
+    fi
+    grep -q "revoked in dbx" "${ERROR_LOG}" ||
+        { echo "FAIL: expected dbx revocation log, got: $(cat "${ERROR_LOG}")"; exit 1; }
+
+    rm -rf "${tmp}"
+}
+
+test_verify_efi_secure_boot_mocked() {
+    run_test_case "test_verify_efi_secure_boot_mocked" test_verify_efi_secure_boot_mocked_body
+}
+
+test_verify_efi_secure_boot_real_crypto_body() {
+    local sample_efi="/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    if [ ! -f "${sample_efi}" ] || \
+       ! command -v sbsign >/dev/null 2>&1 || \
+       ! command -v sbverify >/dev/null 2>&1 || \
+       ! command -v cert-to-efi-sig-list >/dev/null 2>&1 || \
+       ! command -v hash-to-efi-sig-list >/dev/null 2>&1 || \
+       ! command -v sig-list-to-certs >/dev/null 2>&1; then
+        echo "SKIP (real UEFI signing tools or sample EFI not present)"
+        return 0
+    fi
+
+    local tmp
+    tmp="$(mktemp -d)"
+    local efivars="${tmp}/efivars"
+    mkdir -p "${efivars}"
+
+    openssl req -new -x509 -newkey rsa:2048 -nodes \
+        -keyout "${tmp}/k1.key" -out "${tmp}/k1.crt" -days 365 -subj "/CN=Key1" 2>/dev/null
+    openssl req -new -x509 -newkey rsa:2048 -nodes \
+        -keyout "${tmp}/k2.key" -out "${tmp}/k2.crt" -days 365 -subj "/CN=Key2" 2>/dev/null
+    openssl req -new -x509 -newkey rsa:2048 -nodes \
+        -keyout "${tmp}/k3.key" -out "${tmp}/k3.crt" -days 365 -subj "/CN=Key3" 2>/dev/null
+
+    sbsign --key "${tmp}/k2.key" --cert "${tmp}/k2.crt" \
+        --output "${tmp}/signed_k2.efi" "${sample_efi}" >/dev/null 2>&1
+    sbsign --key "${tmp}/k3.key" --cert "${tmp}/k3.crt" \
+        --output "${tmp}/signed_k3.efi" "${sample_efi}" >/dev/null 2>&1
+    cp "${sample_efi}" "${tmp}/unsigned.efi"
+
+    # Enroll k1 + k2 into db
+    cert-to-efi-sig-list "${tmp}/k1.crt" "${tmp}/k1.esl"
+    cert-to-efi-sig-list "${tmp}/k2.crt" "${tmp}/k2.esl"
+    printf '\007\000\000\000' > "${efivars}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    cat "${tmp}/k1.esl" "${tmp}/k2.esl" >> "${efivars}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+
+    # 1. Signed by enrolled k2 -> PASS
+    efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/signed_k2.efi" ||
+        { echo "FAIL: binary signed by enrolled db key k2 should verify"; exit 1; }
+
+    # 2. Signed by unenrolled k3 -> FAIL
+    if efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/signed_k3.efi"; then
+        echo "FAIL: binary signed by unenrolled key k3 should fail"
+        exit 1
+    fi
+
+    # 3. Unsigned binary -> FAIL
+    if efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/unsigned.efi"; then
+        echo "FAIL: unsigned binary should fail"
+        exit 1
+    fi
+
+    # 4. Revoke k2 cert in dbx -> signed_k2 should now FAIL
+    printf '\007\000\000\000' > "${efivars}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    cat "${tmp}/k2.esl" >> "${efivars}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    if efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/signed_k2.efi"; then
+        echo "FAIL: binary signed by cert revoked in dbx should fail"
+        exit 1
+    fi
+
+    # 5. Revoke binary Authenticode hash in dbx -> signed_k2 should FAIL
+    hash-to-efi-sig-list "${tmp}/signed_k2.efi" "${tmp}/k2_hash.esl" >/dev/null
+    printf '\007\000\000\000' > "${efivars}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    cat "${tmp}/k2_hash.esl" >> "${efivars}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    if efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/signed_k2.efi"; then
+        echo "FAIL: binary whose hash is revoked in dbx should fail"
+        exit 1
+    fi
+
+    # 6. Hash allowlist in db (no dbx) -> unsigned binary with allowlisted hash should PASS
+    rm -f "${efivars}/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    printf '\007\000\000\000' > "${efivars}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    cat "${tmp}/k2_hash.esl" >> "${efivars}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    efivars_path="${efivars}" verify_efi_secure_boot "${tmp}/unsigned.efi" ||
+        { echo "FAIL: binary whose Authenticode hash is in db should verify"; exit 1; }
+
+    rm -rf "${tmp}"
+}
+
+test_verify_efi_secure_boot_real_crypto() {
+    run_test_case "test_verify_efi_secure_boot_real_crypto" test_verify_efi_secure_boot_real_crypto_body
+}
+
+test_verify_zip_efi_secure_boot_body() {
+    local tmp
+    tmp="$(mktemp -d)"
+    local verified_log="${tmp}/verified"
+
+    mkdir -p "${tmp}/fs/boot"
+    printf 'dummy-kernel' > "${tmp}/fs/boot/vmlinuz-6.1.0-29-2-amd64"
+    (cd "${tmp}/fs" && zip -qr "${tmp}/fs.zip" boot/)
+
+    mkdir -p "${tmp}/sonie"
+    printf 'dummy-uki' > "${tmp}/sonie/sonie-broadcom.efi"
+    (cd "${tmp}/sonie" && zip -qr "${tmp}/sonie.zip" ./*)
+
+    VERIFY_RC=0
+    verify_efi_secure_boot() {
+        basename "$1" >> "${verified_log}"
+        return "${VERIFY_RC}"
+    }
+
+    # SONiC kernel zip -> extracts and verifies boot/vmlinuz-*
+    : > "${verified_log}"
+    verify_zip_efi_secure_boot "${tmp}/fs.zip" "boot/vmlinuz-*" ||
+        { echo "FAIL: verify_zip_efi_secure_boot should pass for SONiC kernel"; exit 1; }
+    assert_equal "vmlinuz-6.1.0-29-2-amd64" "$(cat "${verified_log}")" \
+        "should verify extracted vmlinuz kernel"
+
+    # SONiE payload zip -> extracts and verifies sonie*.efi
+    : > "${verified_log}"
+    verify_zip_efi_secure_boot "${tmp}/sonie.zip" "sonie*.efi" ||
+        { echo "FAIL: verify_zip_efi_secure_boot should pass for SONiE UKI"; exit 1; }
+    assert_equal "sonie-broadcom.efi" "$(cat "${verified_log}")" \
+        "should verify extracted sonie.efi"
+
+    # Fails when verify_efi_secure_boot fails
+    VERIFY_RC=1
+    if verify_zip_efi_secure_boot "${tmp}/fs.zip" "boot/vmlinuz-*"; then
+        echo "FAIL: should fail when verify_efi_secure_boot fails"
+        exit 1
+    fi
+
+    # Fails when glob doesn't match any member in zip
+    VERIFY_RC=0
+    if verify_zip_efi_secure_boot "${tmp}/fs.zip" "sonie*.efi"; then
+        echo "FAIL: should fail when zip has no matching files"
+        exit 1
+    fi
+
+    # Fails when zip does not exist
+    if verify_zip_efi_secure_boot "${tmp}/missing.zip" "boot/vmlinuz-*"; then
+        echo "FAIL: should fail when zip file is missing"
+        exit 1
+    fi
+
+    rm -rf "${tmp}"
+}
+
+test_verify_zip_efi_secure_boot() {
+    run_test_case "test_verify_zip_efi_secure_boot" test_verify_zip_efi_secure_boot_body
+}
+
 main() {
     if [ ! -f "${UTILS_SH}" ]; then
         echo "Required library utils.sh is missing."
@@ -439,6 +742,11 @@ main() {
         test_umount_recursive_read_failure
         test_trap_push
         test_partprobe_safe
+        test_secure_boot_enabled
+        test_verify_efi_secure_boot_errors
+        test_verify_efi_secure_boot_mocked
+        test_verify_efi_secure_boot_real_crypto
+        test_verify_zip_efi_secure_boot
     )
 
     for tc in "${tcs[@]}"; do

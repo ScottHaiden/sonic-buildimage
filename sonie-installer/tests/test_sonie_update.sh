@@ -147,6 +147,7 @@ run_test_case() {
             export install_env="${test_env_name}"
             export TARGET_BOOTLOADER="grub"
             export SCRIPT_DIR="${MOCK_DIR}"
+            export efivars_path="${MOCK_DIR}/efivars"
             # Default to sonie-like behavior for other vars unless specified
             export is_ram_root=1
             export is_onie=0
@@ -337,6 +338,7 @@ run_sonic_test_case() {
         export install_env="sonic"
         export TARGET_BOOTLOADER="systemd-boot"
         export SCRIPT_DIR="${MOCK_DIR}"
+        export efivars_path="${MOCK_DIR}/efivars"
         export image_version="20261110.01"
         export is_ram_root=0
         export is_onie=0
@@ -424,6 +426,68 @@ run_sonic_test_case() {
     ) || exit 1
 }
 
+run_secure_boot_test_case() {
+    local test_env_name="$1"
+    local verify_rc="$2"
+    echo "----------------------------------------------------------------"
+    echo "Running Test Case: Env=${test_env_name}, Secure Boot verify_rc=${verify_rc}"
+    echo "----------------------------------------------------------------"
+
+    local rc=0
+    (
+        MOCK_DIR=$(command mktemp -d)
+        trap 'rm -rf "${MOCK_DIR}"' EXIT
+
+        . "${INSTALLER_ROOT}/default_platform.conf"
+        # shellcheck source=/dev/null
+        . "${TEMP_SCRIPT}"
+
+        export install_env="${test_env_name}"
+        export TARGET_BOOTLOADER="systemd-boot"
+        export SCRIPT_DIR="${MOCK_DIR}"
+        export efivars_path="${MOCK_DIR}/efivars"
+        export image_version="20261110.01"
+        export platform="test_sonie_platform"
+        export onie_platform="test_onie_platform"
+
+        command mkdir -p "${efivars_path}" "${MOCK_DIR}/tmp_mount"
+        printf '\006\000\000\000\001' > "${efivars_path}/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+        touch "${MOCK_DIR}/payload.zip" "${MOCK_DIR}/tmp_mount/sonie-test_onie_platform.efi"
+
+        log_info() { echo "INFO: $*"; }
+        log_warn() { echo "WARN: $*"; }
+        log_error() { echo "ERROR: $*"; }
+        _trap_push() { :; }
+        trap_push() { :; }
+        detect_environment() { export install_env="${test_env_name}"; }
+        load_configs() { :; }
+        check_root() { :; }
+        detect_machine_conf() { :; }
+        check_asic_platform() { :; }
+
+        verify_zip_efi_secure_boot() {
+            [ "$1" = "${MOCK_DIR}/payload.zip" ] && [ "$2" = "sonie*.efi" ] || exit 2
+            return "${verify_rc}"
+        }
+        # Sentinel exit 99 proves execution reached partitioning/mounting stage.
+        create_partition() { exit 99; }
+        mount_partition() { exit 99; }
+        findfs() { exit 99; }
+        mount() { exit 99; }
+
+        main
+    ) || rc=$?
+
+    local expected_rc=1
+    [ "${verify_rc}" -eq 0 ] && expected_rc=99
+    if [ "${rc}" -eq "${expected_rc}" ]; then
+        echo "PASS: Env=${test_env_name} verify_rc=${verify_rc} exited with ${rc}"
+    else
+        echo "FAIL: expected exit ${expected_rc}, got ${rc}"
+        exit 1
+    fi
+}
+
 # Run tests for all environments
 # sonie: expects NO --no-nvram
 # onie: expects --no-nvram
@@ -432,3 +496,6 @@ run_sonic_test_case() {
 run_test_case "sonie" "no"
 run_sonic_test_case
 run_test_case "onie" "yes"
+run_secure_boot_test_case "sonie" 1
+run_secure_boot_test_case "sonic" 1
+run_secure_boot_test_case "sonic" 0
