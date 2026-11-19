@@ -103,15 +103,15 @@ func TestWriterWritesAuthorizedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat authorized_keys: %v", err)
 	}
-	if info.Mode().Perm() != 0600 {
-		t.Errorf("authorized_keys mode: got %o, want 600", info.Mode().Perm())
+	if info.Mode().Perm() != 0644 {
+		t.Errorf("authorized_keys mode: got %o, want 644", info.Mode().Perm())
 	}
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	if err != nil {
 		t.Fatalf("stat SSH directory: %v", err)
 	}
-	if dirInfo.Mode().Perm() != 0700 {
-		t.Errorf("SSH directory mode: got %o, want 700", dirInfo.Mode().Perm())
+	if dirInfo.Mode().Perm() != 0755 {
+		t.Errorf("SSH directory mode: got %o, want 755", dirInfo.Mode().Perm())
 	}
 }
 
@@ -160,8 +160,8 @@ func TestWriterAtomicallyReplacesInsecureAuthorizedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat authorized_keys: %v", err)
 	}
-	if info.Mode().Perm() != 0600 {
-		t.Errorf("authorized_keys mode: got %o, want 600", info.Mode().Perm())
+	if info.Mode().Perm() != 0644 {
+		t.Errorf("authorized_keys mode: got %o, want 644", info.Mode().Perm())
 	}
 }
 
@@ -426,4 +426,237 @@ func TestFormatOptionRejectsInvalidValueUsage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatalf("creating dir for %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("writing %s: %v", path, err)
+	}
+}
+
+func TestWriterClearsStaleKeysAndUsers(t *testing.T) {
+	cfg := testConfig(t)
+	sshRoot := filepath.Join(cfg.OutputRoot, defaultSSHDirectory)
+
+	// Pre-populate baked dev keys, stale authorized_users, unrelated files, and
+	// a symlinked directory that must never be traversed.
+	adminKeys := filepath.Join(sshRoot, "admin", authorizedKeysFilename)
+	adminUsers := filepath.Join(sshRoot, "admin", authorizedUsersFilename)
+	adminCustom := filepath.Join(sshRoot, "admin", "keep_me")
+	rootKeys := filepath.Join(sshRoot, "root", authorizedKeysFilename)
+	rootUsers := filepath.Join(sshRoot, "root", authorizedUsersFilename)
+	caKey := filepath.Join(sshRoot, "ssh_ca_pub_key")
+	sshdConfig := filepath.Join(sshRoot, "sshd_config")
+
+	writeTestFile(t, adminKeys, "ssh-ed25519 dev-admin-key\n")
+	writeTestFile(t, adminUsers, "dev-principal\n")
+	writeTestFile(t, adminCustom, "unrelated\n")
+	writeTestFile(t, rootKeys, "ssh-ed25519 dev-root-key\n")
+	writeTestFile(t, rootUsers, "stale-root-principal\n")
+	writeTestFile(t, caKey, "ssh-ed25519 ca-key\n")
+	writeTestFile(t, sshdConfig, "Port 22\n")
+
+	externalDir := t.TempDir()
+	externalKeys := filepath.Join(externalDir, authorizedKeysFilename)
+	writeTestFile(t, externalKeys, "external-key\n")
+	if err := os.Symlink(externalDir, filepath.Join(sshRoot, "symlinked")); err != nil {
+		t.Fatalf("creating symlink: %v", err)
+	}
+
+	key := testKey("ssh-ed25519")
+	raw := json.RawMessage(`{"credentials":[{"credentials":[{"account":"root",` +
+		`"authorized_keys":[{"authorized_key":"` + key + `",` +
+		`"key_type":` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519) + `}]}]}]}`)
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	gotRootKeys, err := os.ReadFile(rootKeys)
+	if err != nil {
+		t.Fatalf("reading root authorized_keys: %v", err)
+	}
+	if want := "ssh-ed25519 " + key + "\n"; string(gotRootKeys) != want {
+		t.Errorf("root authorized_keys: got %q, want %q", gotRootKeys, want)
+	}
+
+	for _, removed := range []string{adminKeys, adminUsers, rootUsers} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Errorf("expected stale file %s to be removed, stat err = %v", removed, err)
+		}
+	}
+
+	for _, preserved := range []struct {
+		path string
+		want string
+	}{
+		{adminCustom, "unrelated\n"},
+		{caKey, "ssh-ed25519 ca-key\n"},
+		{sshdConfig, "Port 22\n"},
+		{externalKeys, "external-key\n"},
+	} {
+		got, err := os.ReadFile(preserved.path)
+		if err != nil {
+			t.Errorf("expected %s to be preserved, read err = %v", preserved.path, err)
+			continue
+		}
+		if string(got) != preserved.want {
+			t.Errorf("%s: got %q, want %q", preserved.path, got, preserved.want)
+		}
+	}
+}
+
+func TestWriterClearsAuthorizedKeysWhenOnlyUsersProvided(t *testing.T) {
+	cfg := testConfig(t)
+	sshRoot := filepath.Join(cfg.OutputRoot, defaultSSHDirectory)
+
+	adminKeys := filepath.Join(sshRoot, "admin", authorizedKeysFilename)
+	rootKeys := filepath.Join(sshRoot, "root", authorizedKeysFilename)
+	writeTestFile(t, adminKeys, "ssh-ed25519 dev-admin-key\n")
+	writeTestFile(t, rootKeys, "ssh-ed25519 dev-root-key\n")
+
+	raw := json.RawMessage(`{"users":[{"policies":[{"account":"root",` +
+		`"authorized_principals":{"authorized_principals":[{"authorized_user":"operator"}]}}]}]}`)
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	for _, removed := range []string{adminKeys, rootKeys} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be removed when only users provided, stat err = %v", removed, err)
+		}
+	}
+	gotUsers, err := os.ReadFile(filepath.Join(sshRoot, "root", authorizedUsersFilename))
+	if err != nil {
+		t.Fatalf("reading root authorized_users: %v", err)
+	}
+	if string(gotUsers) != "operator\n" {
+		t.Errorf("root authorized_users: got %q, want %q", gotUsers, "operator\n")
+	}
+}
+
+func TestWriterClearsAllManagedFilesOnEmptyCredentials(t *testing.T) {
+	cfg := testConfig(t)
+	sshRoot := filepath.Join(cfg.OutputRoot, defaultSSHDirectory)
+
+	adminKeys := filepath.Join(sshRoot, "admin", authorizedKeysFilename)
+	rootKeys := filepath.Join(sshRoot, "root", authorizedKeysFilename)
+	adminUsers := filepath.Join(sshRoot, "admin", authorizedUsersFilename)
+	caKey := filepath.Join(sshRoot, "ssh_ca_pub_key")
+	writeTestFile(t, adminKeys, "dev-key\n")
+	writeTestFile(t, rootKeys, "dev-key\n")
+	writeTestFile(t, adminUsers, "dev-user\n")
+	writeTestFile(t, caKey, "ca-key\n")
+
+	if err := (&Writer{}).Write(cfg, "credentials", json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	for _, removed := range []string{adminKeys, rootKeys, adminUsers} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be removed on empty credentials, stat err = %v", removed, err)
+		}
+	}
+	if _, err := os.Stat(caKey); err != nil {
+		t.Errorf("expected %s to be preserved, stat err = %v", caKey, err)
+	}
+}
+
+func TestWriterInvalidPayloadPreservesExistingKeys(t *testing.T) {
+	cfg := testConfig(t)
+	sshRoot := filepath.Join(cfg.OutputRoot, defaultSSHDirectory)
+
+	adminKeys := filepath.Join(sshRoot, "admin", authorizedKeysFilename)
+	rootKeys := filepath.Join(sshRoot, "root", authorizedKeysFilename)
+	writeTestFile(t, adminKeys, "original-admin-key\n")
+	writeTestFile(t, rootKeys, "original-root-key\n")
+
+	key := testKey("ssh-ed25519")
+	raw := json.RawMessage(`{
+		"credentials": [{"credentials": [{"account": "root", "authorized_keys": [{
+			"authorized_key": "` + key + `",
+			"key_type": ` + jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519) + `
+		}]}]}],
+		"users": [{"policies": [{"account": "root", "authorized_principals": {
+			"authorized_principals": [{"authorized_user": "#invalid"}]
+		}}]}]
+	}`)
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err == nil {
+		t.Fatal("expected Write to fail on invalid authorized_user")
+	}
+
+	for _, check := range []struct {
+		path string
+		want string
+	}{
+		{adminKeys, "original-admin-key\n"},
+		{rootKeys, "original-root-key\n"},
+	} {
+		got, err := os.ReadFile(check.path)
+		if err != nil {
+			t.Fatalf("reading %s: %v", check.path, err)
+		}
+		if string(got) != check.want {
+			t.Errorf("%s modified on failed Write: got %q, want %q", check.path, got, check.want)
+		}
+	}
+}
+
+func TestWriterSetsPermissionsByAccount(t *testing.T) {
+	cfg := testConfig(t)
+	sshRoot := filepath.Join(cfg.OutputRoot, defaultSSHDirectory)
+
+	// Start with an overly restrictive SSH root and non-root account dir to
+	// verify Write adjusts both so sshd can read non-root authorized_keys.
+	if err := os.MkdirAll(filepath.Join(sshRoot, "admin"), 0700); err != nil {
+		t.Fatalf("creating admin SSH directory: %v", err)
+	}
+	if err := os.Chmod(sshRoot, 0700); err != nil {
+		t.Fatalf("chmod sshRoot: %v", err)
+	}
+
+	key := testKey("ssh-ed25519")
+	kt := jsonConcatKeyType(credentialzpb.KeyType_KEY_TYPE_ED25519)
+	raw := json.RawMessage(`{
+		"credentials": [{"credentials": [
+			{"account": "root", "authorized_keys": [{"authorized_key": "` + key + `", "key_type": ` + kt + `}]},
+			{"account": "admin", "authorized_keys": [{"authorized_key": "` + key + `", "key_type": ` + kt + `}]}
+		]}],
+		"users": [{"policies": [
+			{"account": "root", "authorized_principals": {"authorized_principals": [{"authorized_user": "operator"}]}},
+			{"account": "admin", "authorized_principals": {"authorized_principals": [{"authorized_user": "operator"}]}}
+		]}]
+	}`)
+
+	if err := (&Writer{}).Write(cfg, "credentials", raw); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	assertMode := func(path string, want os.FileMode) {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat %s: %v", path, err)
+		}
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode: got %o, want %o", path, info.Mode().Perm(), want)
+		}
+	}
+
+	assertMode(sshRoot, 0755)
+
+	// root stays owner-only.
+	assertMode(filepath.Join(sshRoot, "root"), 0700)
+	assertMode(filepath.Join(sshRoot, "root", authorizedKeysFilename), 0600)
+	assertMode(filepath.Join(sshRoot, "root", authorizedUsersFilename), 0600)
+
+	// Non-root account dirs and authorized_keys are world-readable (root-only
+	// writable) so sshd can open them after dropping privileges, while
+	// authorized_users stays 0600.
+	assertMode(filepath.Join(sshRoot, "admin"), 0755)
+	assertMode(filepath.Join(sshRoot, "admin", authorizedKeysFilename), 0644)
+	assertMode(filepath.Join(sshRoot, "admin", authorizedUsersFilename), 0600)
 }

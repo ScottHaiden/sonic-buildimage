@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,11 @@ const (
 	authorizedKeysFilename  = "authorized_keys"
 	authorizedUsersFilename = "authorized_users"
 )
+
+var managedSSHFilenames = []string{
+	authorizedKeysFilename,
+	authorizedUsersFilename,
+}
 
 func init() {
 	writer.RegisterWriter("credentials", &Writer{})
@@ -123,15 +129,30 @@ var keyAlgorithms = map[credentialzpb.KeyType]string{
 	credentialzpb.KeyType_KEY_TYPE_RSA_4096:    "ssh-rsa",
 }
 
+type sshFileKey struct {
+	account  string
+	filename string
+}
+
+type pendingSSHFile struct {
+	key      sshFileKey
+	lines    []string
+	errLabel string
+}
+
 func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error {
 	var section credentialsSection
 	if err := json.Unmarshal(data, &section); err != nil {
 		return err
 	}
 
+	// Validate and prepare all files before modifying or clearing anything on
+	// disk so a malformed payload cannot wipe existing access or leave partial
+	// state behind.
+	var pending []pendingSSHFile
+
 	// Each credential entry represents one account and contains all of the SSH
 	// keys that should be written for that account.
-	rootPath := filepath.Join(cfg.OutputRoot, cfg.SSHKeyRoot)
 	for requestIndex, request := range section.Credentials {
 		for credentialIndex, credential := range request.Credentials {
 			if err := validateAccount(credential.Account); err != nil {
@@ -148,11 +169,11 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 				}
 				keyData = append(keyData, line)
 			}
-			if err := writeSSHFile(rootPath, credential.Account,
-				authorizedKeysFilename, keyData); err != nil {
-				return fmt.Errorf("writing authorized keys for account %q: %w",
-					credential.Account, err)
-			}
+			pending = append(pending, pendingSSHFile{
+				key:      sshFileKey{account: credential.Account, filename: authorizedKeysFilename},
+				lines:    keyData,
+				errLabel: "authorized keys",
+			})
 		}
 	}
 
@@ -175,10 +196,86 @@ func (w *Writer) Write(cfg *writer.Config, _ string, data json.RawMessage) error
 				}
 				userData = append(userData, line)
 			}
-			if err := writeSSHFile(rootPath, policy.Account,
-				authorizedUsersFilename, userData); err != nil {
-				return fmt.Errorf("writing authorized users for account %q: %w",
-					policy.Account, err)
+			pending = append(pending, pendingSSHFile{
+				key:      sshFileKey{account: policy.Account, filename: authorizedUsersFilename},
+				lines:    userData,
+				errLabel: "authorized users",
+			})
+		}
+	}
+
+	rootPath := filepath.Join(cfg.OutputRoot, cfg.SSHKeyRoot)
+	if len(pending) > 0 {
+		if err := ensureSSHRootDir(rootPath); err != nil {
+			return fmt.Errorf("preparing SSH key root %q: %w", rootPath, err)
+		}
+	}
+	written := make(map[sshFileKey]bool, len(pending))
+	for _, f := range pending {
+		if err := writeSSHFile(rootPath, f.key.account, f.key.filename, f.lines); err != nil {
+			return fmt.Errorf("writing %s for account %q: %w",
+				f.errLabel, f.key.account, err)
+		}
+		written[f.key] = true
+	}
+
+	// Bootz credentials are authoritative: remove any pre-existing managed SSH
+	// files (such as build-time dev keys) for accounts or file types omitted
+	// from this Bootz response.
+	if err := clearStaleSSHFiles(rootPath, written); err != nil {
+		return err
+	}
+	return nil
+}
+
+func sshFileModes(account, filename string) (dirMode, fileMode os.FileMode) {
+	if account == "root" {
+		return 0700, 0600
+	}
+	// OpenSSH drops privileges to the authenticating user before opening
+	// AuthorizedKeysFile (/etc/sonic/ssh/%u/authorized_keys), so non-root
+	// account directories and authorized_keys files must be readable by that
+	// user while remaining writable only by root (satisfying StrictModes yes).
+	// authorized_users is read by AuthorizedPrincipalsCommandUser root, so it
+	// stays 0600.
+	if filename == authorizedKeysFilename {
+		return 0755, 0644
+	}
+	return 0755, 0600
+}
+
+func ensureSSHRootDir(rootPath string) error {
+	// The shared SSH root (/etc/sonic/ssh) must be traversable by non-root
+	// accounts so sshd can reach /etc/sonic/ssh/<account>/authorized_keys after
+	// dropping privileges, while remaining writable only by root.
+	if err := os.MkdirAll(rootPath, 0755); err != nil {
+		return err
+	}
+	return os.Chmod(rootPath, 0755)
+}
+
+func clearStaleSSHFiles(rootPath string, keep map[sshFileKey]bool) error {
+	entries, err := os.ReadDir(rootPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading SSH key root %q: %w", rootPath, err)
+	}
+	for _, entry := range entries {
+		// os.ReadDir uses lstat, so IsDir is false for top-level files (such as
+		// ssh_ca_pub_key, host keys/certs, or sshd_config) and for symlinks.
+		if !entry.IsDir() {
+			continue
+		}
+		account := entry.Name()
+		for _, filename := range managedSSHFilenames {
+			if keep[sshFileKey{account: account, filename: filename}] {
+				continue
+			}
+			path := filepath.Join(rootPath, account, filename)
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("removing stale %s for account %q: %w", filename, account, err)
 			}
 		}
 	}
@@ -193,14 +290,13 @@ func writeSSHFile(basePath, account, filename string, lines []string) error {
 		contents = append(contents, '\n')
 	}
 
+	dirMode, fileMode := sshFileModes(account, filename)
 	path := filepath.Join(basePath, account, filename)
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
-	// Tighten the directory before creating the replacement file so other users
-	// cannot discover or open it while it is being populated.
-	if err := os.Chmod(dir, 0700); err != nil {
+	if err := os.Chmod(dir, dirMode); err != nil {
 		return err
 	}
 
@@ -216,6 +312,10 @@ func writeSSHFile(basePath, account, filename string, lines []string) error {
 	defer os.Remove(tempPath)
 
 	if _, err := tempFile.Write(contents); err != nil {
+		tempFile.Close()
+		return err
+	}
+	if err := tempFile.Chmod(fileMode); err != nil {
 		tempFile.Close()
 		return err
 	}
