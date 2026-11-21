@@ -581,6 +581,61 @@ test_verify_efi_secure_boot_mocked() {
     run_test_case "test_verify_efi_secure_boot_mocked" test_verify_efi_secure_boot_mocked_body
 }
 
+test_verify_efi_secure_boot_nonseekable_efivar_body() {
+    local tmp
+    tmp="$(mktemp -d)"
+    local bin="${tmp}/vmlinuz"
+    local db_file="${tmp}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    local captured_esl="${tmp}/captured.esl"
+    touch "${bin}"
+    write_mock_efivar "${db_file}" 'MOCK_NONSEEKABLE_DB_ESL'
+
+    # efivarfs entries report S_ISREG but reject lseek() with ESPIPE; GNU
+    # coreutils 9.1 tail -c +5 fails if given the file path directly. Reject
+    # any file operand to tail to catch regressions on newer coreutils hosts.
+    tail() {
+        local arg skip_next=0
+        for arg in "$@"; do
+            if [ "${skip_next}" -eq 1 ]; then
+                skip_next=0
+                continue
+            fi
+            case "${arg}" in
+                -c|-n) skip_next=1 ;;
+                -*) ;;
+                *)
+                    echo "FAIL: tail must read efivar from stdin, not file '${arg}'" >&2
+                    return 1
+                    ;;
+            esac
+        done
+        command tail "$@"
+    }
+    hash-to-efi-sig-list() { return 0; }
+    sig-list-to-certs() {
+        cp "$1" "${captured_esl}"
+        printf 'D0' > "$2-0.der"
+    }
+    openssl() {
+        while [ "$#" -gt 0 ]; do
+            [ "$1" = "-out" ] && { printf 'PEM' > "$2"; return 0; }
+            shift
+        done
+    }
+    sbverify() { return 0; }
+
+    efivars_path="${tmp}" verify_efi_secure_boot "${bin}" ||
+        { echo "FAIL: verify_efi_secure_boot failed with non-seekable efivar guard"; exit 1; }
+    assert_equal "MOCK_NONSEEKABLE_DB_ESL" "$(cat "${captured_esl}")" \
+        "4-byte efivar header should be stripped before passing ESL to sig-list-to-certs"
+
+    rm -rf "${tmp}"
+}
+
+test_verify_efi_secure_boot_nonseekable_efivar() {
+    run_test_case "test_verify_efi_secure_boot_nonseekable_efivar" test_verify_efi_secure_boot_nonseekable_efivar_body
+}
+
 test_verify_efi_secure_boot_real_crypto_body() {
     local sample_efi="/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
     if [ ! -f "${sample_efi}" ] || \
@@ -745,6 +800,7 @@ main() {
         test_secure_boot_enabled
         test_verify_efi_secure_boot_errors
         test_verify_efi_secure_boot_mocked
+        test_verify_efi_secure_boot_nonseekable_efivar
         test_verify_efi_secure_boot_real_crypto
         test_verify_zip_efi_secure_boot
     )

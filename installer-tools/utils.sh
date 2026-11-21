@@ -150,10 +150,13 @@ _efi_matches_siglist() {
 
     local esl="${dir}/list.esl"
 
-    # read the efivar from the path pointed to by ${efivar}, stripping the first
-    # four bytes which make up the EFI var flags. Using tail rather than
-    # efi-readvar so that we can point it at test data.
-    tail -c +5 "${efivar}" > "${esl}" 2>/dev/null
+    # Read the efivar and strip the leading 4-byte EFI variable attribute
+    # header. Using cat | tail rather than efi-readvar so we can point at test
+    # data, and piping through cat because efivarfs files report S_ISREG but
+    # reject lseek() with ESPIPE (causing GNU coreutils 9.1 tail -c +5 to fail
+    # when given the file path directly).
+    # shellcheck disable=SC2002
+    cat "${efivar}" 2>/dev/null | tail -c +5 > "${esl}" 2>/dev/null
     [ -s "${esl}" ] || return 1
     sig-list-to-certs "${esl}" "${dir}/e" >/dev/null 2>&1 || return 1
 
