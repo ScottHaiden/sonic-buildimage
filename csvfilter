@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Filter a CSV file by regexes over its columns."""
+
+import argparse
+import csv
+import re
+import signal
+import sys
+
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+COLUMN_FLAGS = [
+    ("-c", "--commit", "commit_hash"),
+    ("-d", "--date", "date"),
+    ("-a", "--author", "author"),
+    ("-f", "--featureset", "featureset"),
+    ("-s", "--subject", "subject"),
+    ("-D", "--description", "description"),
+    ("-C", "--cherrypicked", "cherrypicked"),
+]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Filter CSV rows using regular expressions on specific columns."
+    )
+    parser.add_argument(
+        "file",
+        nargs="?",
+        default="sonie_commits.csv",
+        help="Input CSV file, or '-' for stdin (default: sonie_commits.csv)",
+    )
+    for short_opt, long_opt, dest in COLUMN_FLAGS:
+        help_text = f"Regex filter for {dest} column"
+        parser.add_argument(short_opt, long_opt, dest=dest, help=help_text)
+    parser.add_argument(
+        "-k",
+        "--column",
+        action="append",
+        default=[],
+        metavar="COL=REGEX",
+        help="Filter any column by regex (repeatable)",
+    )
+    parser.add_argument(
+        "-i", "--ignore-case", action="store_true", help="Case-insensitive regex matching"
+    )
+    parser.add_argument(
+        "-v", "--invert-match", action="store_true", help="Print rows that do not match"
+    )
+    parser.add_argument(
+        "--columns",
+        help="Comma-separated list of output columns (default: all columns)",
+    )
+    parser.add_argument(
+        "--no-header", action="store_true", help="Do not print the CSV header row"
+    )
+    fmt = parser.add_mutually_exclusive_group()
+    fmt.add_argument(
+        "-t",
+        "--table",
+        action="store_true",
+        help="Format output as aligned columns like 'column -t' (default)",
+    )
+    fmt.add_argument(
+        "--csv",
+        action="store_true",
+        help="Output raw CSV instead of aligned columns",
+    )
+    parser.add_argument(
+        "--sep",
+        default="  ",
+        help="Column separator in table mode (default: two spaces)",
+    )
+    return parser.parse_args()
+
+
+def print_table(rows: list[list[str]], sep: str) -> None:
+    if not rows:
+        return
+    num_cols = len(rows[0])
+    widths = [max(len(row[i]) for row in rows) for i in range(num_cols)]
+    for row in rows:
+        parts = [
+            cell.ljust(widths[i]) if i < num_cols - 1 else cell
+            for i, cell in enumerate(row)
+        ]
+        sys.stdout.write(sep.join(parts) + "\n")
+
+
+def main() -> int:
+    args = parse_args()
+    flags = re.IGNORECASE if args.ignore_case else 0
+
+    filters: list[tuple[str, re.Pattern[str]]] = []
+    for _, _, col in COLUMN_FLAGS:
+        pattern = getattr(args, col)
+        if pattern is not None:
+            try:
+                filters.append((col, re.compile(pattern, flags)))
+            except re.error as exc:
+                sys.exit(f"Invalid regex for {col}: {exc}")
+
+    for spec in args.column:
+        if "=" not in spec:
+            sys.exit(f"Invalid --column filter (expected COL=REGEX): {spec}")
+        col, pattern = spec.split("=", 1)
+        try:
+            filters.append((col, re.compile(pattern, flags)))
+        except re.error as exc:
+            sys.exit(f"Invalid regex for {col}: {exc}")
+
+    infile = sys.stdin if args.file == "-" else open(args.file, newline="", encoding="utf-8")
+    try:
+        reader = csv.DictReader(infile)
+        if not reader.fieldnames:
+            return 0
+
+        for col, _ in filters:
+            if col not in reader.fieldnames:
+                sys.exit(
+                    f"Unknown column '{col}'. Available: {', '.join(reader.fieldnames)}"
+                )
+
+        if args.columns:
+            out_cols = [c.strip() for c in args.columns.split(",") if c.strip()]
+            for col in out_cols:
+                if col not in reader.fieldnames:
+                    sys.exit(
+                        f"Unknown output column '{col}'. Available: {', '.join(reader.fieldnames)}"
+                    )
+        else:
+            out_cols = list(reader.fieldnames)
+
+        out_rows: list[list[str]] = []
+        if not args.no_header:
+            out_rows.append(out_cols)
+
+        for row in reader:
+            matched = all(regex.search(row.get(col, "")) for col, regex in filters)
+            if args.invert_match:
+                matched = not matched
+            if matched:
+                out_rows.append([row.get(col, "") for col in out_cols])
+
+        if args.csv:
+            writer = csv.writer(sys.stdout, lineterminator="\n")
+            writer.writerows(out_rows)
+        else:
+            print_table(out_rows, args.sep)
+    finally:
+        if infile is not sys.stdin:
+            infile.close()
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
