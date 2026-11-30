@@ -497,13 +497,25 @@ endif
 
 # Mount the Signing key and Certificate in the slave container
 ifneq ($(SECURE_UPGRADE_DEV_SIGNING_KEY),)
+ifeq ($(shell if [ -f "$(SECURE_UPGRADE_DEV_SIGNING_KEY)" ]; then echo true; else echo false; fi),true)
     DOCKER_RUN += -v $(SECURE_UPGRADE_DEV_SIGNING_KEY):$(SECURE_UPGRADE_DEV_SIGNING_KEY):ro
+else
+$(error requested SECURE_UPGRADE_DEV_SIGNING_KEY $(SECURE_UPGRADE_DEV_SIGNING_KEY) does not exist)
+endif
 endif
 ifneq ($(SECURE_UPGRADE_SIGNING_CERT),)
+ifeq ($(shell if [ -f "$(SECURE_UPGRADE_SIGNING_CERT)" ]; then echo true; else echo false; fi),true)
     DOCKER_RUN += -v $(SECURE_UPGRADE_SIGNING_CERT):$(SECURE_UPGRADE_SIGNING_CERT):ro
+else
+$(error requested SECURE_UPGRADE_SIGNING_CERT $(SECURE_UPGRADE_SIGNING_CERT) does not exist)
+endif
 endif
 ifneq ($(SECURE_UPGRADE_KERNEL_CAFILE),)
+ifeq ($(shell if [ -f "$(SECURE_UPGRADE_KERNEL_CAFILE)" ]; then echo true; else echo false; fi),true)
     DOCKER_RUN += -v $(SECURE_UPGRADE_KERNEL_CAFILE):$(SECURE_UPGRADE_KERNEL_CAFILE):ro
+else
+$(error requested SECURE_UPGRADE_KERNEL_CAFILE $(SECURE_UPGRADE_KERNEL_CAFILE) does not exist)
+endif
 endif
 # Mount the Secure Boot db certificate (DB.auth) file into the slave container
 ifneq ($(filter dev prod,$(subst ",,$(SECURE_UPGRADE_MODE))),)
