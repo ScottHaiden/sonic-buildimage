@@ -664,15 +664,15 @@ sudo augtool --autosave "$sysctl_net_cmd_string" -r $FILESYSTEM_ROOT
 if [[ "${TARGET_BOOTLOADER}" = "systemd-boot" ]] && [[ "${IMAGE_TYPE}" != "recovery" ]]; then
   # Mask systemd-bless-boot.service and enable our own version.
   sudo mkdir -p "${FILESYSTEM_ROOT}/etc/systemd/system"
-  sudo ln -s /dev/null "${FILESYSTEM_ROOT}/etc/systemd/system/systemd-bless-boot.service"
+  sudo ln -sf /dev/null "${FILESYSTEM_ROOT}/etc/systemd/system/systemd-bless-boot.service"
 
   sudo mkdir -p "${FILESYSTEM_ROOT}/lib/systemd/system/multi-user.target.wants/"
   sudo install -m0644 files/image_config/boot-control/sonic-reset-bootcount.service "${FILESYSTEM_ROOT}/lib/systemd/system/"
-  sudo ln -s /lib/systemd/system/sonic-reset-bootcount.service "${FILESYSTEM_ROOT}/lib/systemd/system/multi-user.target.wants/"
+  sudo ln -sf /lib/systemd/system/sonic-reset-bootcount.service "${FILESYSTEM_ROOT}/lib/systemd/system/multi-user.target.wants/"
 
   sudo mkdir -p "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
   sudo install -m0644 files/image_config/boot-control/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/"
-  sudo ln -s /lib/systemd/system/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
+  sudo ln -sf /lib/systemd/system/sonic-set-next-boot.service "${FILESYSTEM_ROOT}/lib/systemd/system/reboot.target.wants/"
 fi
 
 # Mount /var/log/tmp as tempfs.

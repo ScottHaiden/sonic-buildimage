@@ -142,17 +142,11 @@ build_initramfs() {
   echo "Installing boot-control files..."
   if [ -d "files/image_config/boot-control" ]; then
     case "${TARGET_BOOTLOADER?}" in
-      grub)
-        local boot_control_dir="files/image_config/boot-control"
-
-        sudo install -D -m 755 "${boot_control_dir}/set_sonic_boot.sh" "${FILESYSTEM_ROOT}/usr/local/bin/set_sonic_boot.sh"
-
-        install_systemd_service "${boot_control_dir}/sonic-boot-next.service" -w shutdown -w reboot
-        ;;
       systemd-boot)
         mask_systemd_service systemd-bless-boot.service
         ;;
       *)
+        echo "Error: SONIE recovery images only support TARGET_BOOTLOADER=systemd-boot (got '${TARGET_BOOTLOADER:-<unset>}')." >&2
         exit 1
         ;;
     esac
@@ -164,18 +158,15 @@ build_initramfs() {
   # Install SONIE discovery service only for SONIE recovery images
   if [[ "${IMAGE_TYPE}" == "recovery" ]]; then
     case "${TARGET_BOOTLOADER}" in
-      grub)
-        echo "Installing SONIE discovery service for SONIE build..."
-        sudo install -m0755 files/image_config/sonie-discovery/sonie-discovery.sh "${FILESYSTEM_ROOT}/usr/bin/sonie-discovery.sh"
-        install_systemd_service files/image_config/sonie-discovery/sonie-discovery.service -w multi-user
-        ;;
       systemd-boot)
         echo "Installing Boot Assessment Service for SONIE build..."
         sudo install -m0755 files/image_config/sonie-discovery/sonie-discovery.sh "${FILESYSTEM_ROOT}/usr/bin/sonie-discovery.sh"
         install_systemd_service files/image_config/sonie-discovery/sonie-boot-assessment.service -w multi-user
         ;;
       *)
+        echo "Error: SONIE recovery images only support TARGET_BOOTLOADER=systemd-boot (got '${TARGET_BOOTLOADER:-<unset>}')." >&2
         exit 1
+        ;;
     esac
   fi
 
@@ -645,6 +636,11 @@ main() {
   echo "Building image type: ${BOOT_IMAGE_TYPE}"
 
   if [[ "${IMAGE_TYPE}" == "recovery" ]] || [[ -z "${IMAGE_TYPE}" ]]; then
+    if [[ "${TARGET_BOOTLOADER:-}" != "systemd-boot" ]]; then
+      echo "Error: SONIE recovery images only support TARGET_BOOTLOADER=systemd-boot (got '${TARGET_BOOTLOADER:-<unset>}')." >&2
+      return 1
+    fi
+
     WORK_DIR=$(mktemp -d)
     local tmp_fsroot=""
     trap 'rm -rf "${WORK_DIR}" ${tmp_fsroot:+"${tmp_fsroot}"}' EXIT
@@ -674,19 +670,6 @@ main() {
         if [[ -d "${FILESYSTEM_ROOT}/lib/modules" ]]; then
             find "${FILESYSTEM_ROOT}/lib/modules" -type f -name "*.ko" -print0 | xargs -0 -r -P "$(nproc)" -I {} sudo strip --strip-debug --strip-unneeded {}
         fi
-    fi
-
-    if [[ "${TARGET_BOOTLOADER}" = "grub" ]]; then
-        # Build custom GRUB binary (no shim_lock)
-        build_custom_grub
-
-        # Sign grub.
-        [[ "${SKIP_SIGNING}" != "1" ]] && sign_grub
-    elif [[ "${TARGET_BOOTLOADER}" = "systemd-boot" ]]; then
-        echo "TARGET_BOOTLOADER=${TARGET_BOOTLOADER}... Nothing to do."
-    else
-        echo "unsupported TARGET_BOOTLOADER (${TARGET_BOOTLOADER:-<unset>}). Expected either grub or systemd-boot."
-        return 1;
     fi
 
     build_initramfs
