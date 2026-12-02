@@ -60,7 +60,6 @@ CONTAINERD_IO_VERSION=1.7.28-2~debian.13~$IMAGE_DISTRO
 LINUX_KERNEL_VERSION=6.12.94+deb13
 
 ## Working directory to prepare the file system
-FILESYSTEM_ROOT=./fsroot
 PLATFORM_DIR=platform
 ## Hostname for the linux image
 HOSTNAME=sonic
@@ -70,6 +69,7 @@ TRUSTED_GPG_DIR=$BUILD_TOOL_PATH/trusted.gpg.d
 
 ## Read ONIE image related config file
 . ./onie-image.conf
+: ${FILESYSTEM_ROOT:=./fsroot}
 if [[ ${DOCKER_LOAD_ON_BOOT:-n} == y ]]; then
     export FILESYSTEM_DOCKERFS=sonic-images.tar.gz
 fi
@@ -154,42 +154,35 @@ fi
 
 if [[ "${IMAGE_TYPE}" == "recovery" ]]; then
   HOSTNAME=sonie
-  FILESYSTEM_ROOT="${FILESYSTEM_ROOT}-${TARGET_MACHINE}-recovery"
+  FILESYSTEM_ROOT="${FILESYSTEM_ROOT}-recovery"
 fi
 
 ## Check if not a last stage of RFS build
 if [[ $RFS_SPLIT_LAST_STAGE != y ]]; then
 
 ## Prepare the file system directory
-if [[ -d $FILESYSTEM_ROOT && -f $FILESYSTEM_ROOT/etc/debian_version ]]; then
-    echo "[INFO] Debian base system already exists, skipping debootstrap."
-else
-    if [[ -d $FILESYSTEM_ROOT ]]; then
-        sudo umount -R -f -l $FILESYSTEM_ROOT || true
-        sudo rm -rf $FILESYSTEM_ROOT || die "Failed to clean chroot directory"
-    fi
-    mkdir -p $FILESYSTEM_ROOT
-    mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR
-    touch $FILESYSTEM_ROOT/$PLATFORM_DIR/firsttime
-
-    bootloader_packages=""
-    if [[ "$TARGET_BOOTLOADER" = grub ]]; then
-        mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR/grub
-        bootloader_packages="grub2-common"
-        if [[ $CONFIGURED_ARCH == amd64 ]]; then
-            bootloader_packages="$bootloader_packages grub-efi-amd64-bin"
-        elif [[ $CONFIGURED_ARCH == arm64 ]]; then
-            bootloader_packages="$bootloader_packages grub-efi-arm64-bin"
-        fi
-    fi
-
-    ## ensure proc is mounted
-    sudo mount proc /proc -t proc || true
-
-    ## Build the host debian base system
-    echo '[INFO] Build host debian base system...'
-    TARGET_PATH=$TARGET_PATH scripts/build_debian_base_system.sh $CONFIGURED_ARCH $IMAGE_DISTRO $FILESYSTEM_ROOT $http_proxy
+if [[ -d $FILESYSTEM_ROOT ]]; then
+    unmount-recursively "${FILESYSTEM_ROOT}" || true
+    sudo rm -rf $FILESYSTEM_ROOT || die "Failed to clean chroot directory"
 fi
+mkdir -p $FILESYSTEM_ROOT
+mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR
+touch $FILESYSTEM_ROOT/$PLATFORM_DIR/firsttime
+
+bootloader_packages=""
+if [[ "$TARGET_BOOTLOADER" == "systemd-boot" ]]; then
+    bootloader_packages="systemd-boot systemd-boot-efi"
+elif [[ "$TARGET_BOOTLOADER" != "aboot" ]]; then
+    mkdir -p $FILESYSTEM_ROOT/$PLATFORM_DIR/grub
+    bootloader_packages="grub2-common"
+fi
+
+## ensure proc is mounted
+sudo mount proc /proc -t proc || true
+
+## Build the host debian base system
+echo '[INFO] Build host debian base system...'
+TARGET_PATH=$TARGET_PATH scripts/build_debian_base_system.sh $CONFIGURED_ARCH $IMAGE_DISTRO $FILESYSTEM_ROOT $http_proxy
 
 # Prepare buildinfo
 sudo SONIC_VERSION_CACHE=${SONIC_VERSION_CACHE} \
@@ -489,7 +482,6 @@ sudo LANG=C DEBIAN_FRONTEND=noninteractive chroot $FILESYSTEM_ROOT apt-get -y in
     squashfs-tools          \
     dosfstools              \
     $bootloader_packages    \
-    systemd-boot            \
     rsyslog                 \
     rsyslog-relp            \
     screen                  \
@@ -555,6 +547,9 @@ sudo LANG=c chroot $FILESYSTEM_ROOT chmod 600 /etc/shadow
 sudo LANG=c chroot $FILESYSTEM_ROOT chmod 644 /etc/passwd
 sudo LANG=c chroot $FILESYSTEM_ROOT chmod 644 /etc/group
 
+# Needed to install kdump-tools
+sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "mkdir -p /etc/initramfs-tools/conf.d"
+sudo LANG=C chroot $FILESYSTEM_ROOT /bin/bash -c "echo 'MODULES=most' >> /etc/initramfs-tools/conf.d/driver-policy"
 
 install_slave_initramfs_hooks
 
@@ -778,6 +773,8 @@ if [[ $RFS_SPLIT_FIRST_STAGE == y ]]; then
     sudo LANG=C chroot $FILESYSTEM_ROOT fuser -km /proc || true
     ## Wait fuser fully kill the processes
     sudo timeout 15s bash -c 'until LANG=C chroot $0 umount /proc; do sleep 1; done' $FILESYSTEM_ROOT || true
+    sudo umount $FILESYSTEM_ROOT/dev || true
+    sudo umount $FILESYSTEM_ROOT/sys || true
     if [[ ${SONIC_VS_UNPERSONALIZED_BASE:-} == y ]]; then
         sudo bash scripts/vs_host_base_state.sh seal "$FILESYSTEM_ROOT" "$kversion"
     fi
@@ -1108,6 +1105,8 @@ sudo LANG=C chroot $FILESYSTEM_ROOT fuser -vm /proc
 sudo LANG=C chroot $FILESYSTEM_ROOT fuser -km /proc || true
 ## Wait fuser fully kill the processes
 sudo timeout 15s bash -c 'until LANG=C chroot $0 umount /proc; do sleep 1; done' $FILESYSTEM_ROOT || true
+sudo umount $FILESYSTEM_ROOT/dev || true
+sudo umount $FILESYSTEM_ROOT/sys || true
 
 ## Prepare empty directory to trigger mount move in initramfs-tools/mount_loop_root, implemented by patching
 sudo mkdir -p $FILESYSTEM_ROOT/host

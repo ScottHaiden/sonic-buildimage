@@ -566,6 +566,7 @@ RFS_INLINE_ENV_FLAGS := $(USERNAME) $(CHANGE_DEFAULT_PASSWORD) $(BMC_NOS_ACCOUNT
                         $(TRUSTED_GPG_URLS) $(BUILD_PACKAGES_URL) \
                         $(call rfs_secret_fp,$(PASSWORD)) \
                         $(call rfs_secret_fp,$(BMC_ROOT_ACCOUNT_DEFAULT_PASSWORD)) \
+                        TARGET_BOOTLOADER=$(TARGET_BOOTLOADER) \
                         SECURE_BOOT_DB_CERT_ENABLED=$(SECURE_BOOT_DB_CERT_ENABLED)
 
 $(foreach pkg, $(SONIC_RFS_TARGETS), \

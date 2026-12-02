@@ -231,7 +231,7 @@ build_initramfs() {
         -o -name "*.a" \
         \) -prune -o -print0 | \
     LC_ALL=C sort -z | \
-    sudo cpio -o -H newc -0 --quiet -R +0:+0 | ${compress_cmd} > ../initramfs.img
+    sudo cpio -o -H newc -0 --quiet -R +0:+0 | ${compress_cmd} > "${WORK_DIR}/initramfs.img"
   popd > /dev/null
   initramfs_end=$(date +%s)
   echo "Initramfs generation took $((initramfs_end - initramfs_start)) seconds"
@@ -244,6 +244,7 @@ build_initramfs() {
 #   LINUX_KERNEL_VERSION
 #   CONFIGURED_ARCH
 #   OUTPUT_RECOVERY_IMAGE
+#   WORK_DIR
 # Arguments:
 #   None
 #######################################
@@ -251,7 +252,7 @@ generate_fit_image() {
   echo "Generating FIT image (UEFI Universal Payload compatible)..."
 
   # Generate ITS file
-  cat << EOF > target.its
+  cat << EOF > "${WORK_DIR}/target.its"
 /dts-v1/;
 
 / {
@@ -274,7 +275,7 @@ generate_fit_image() {
         };
         ramdisk {
             description = "Initramfs";
-            data = /incbin/("./initramfs.img");
+            data = /incbin/("${WORK_DIR}/initramfs.img");
             type = "ramdisk";
             arch = "x86_64";
             os = "linux";
@@ -294,13 +295,13 @@ generate_fit_image() {
             /* * Boot arguments can be hardcoded here.
              * UPL firmware usually appends these to its own arguments.
              */
-            bootargs = "$(cat cmdline.txt)";
+            bootargs = "$(cat "${WORK_DIR}/cmdline.txt")";
         };
     };
 };
 EOF
-  mkimage -f target.its "${OUTPUT_RECOVERY_IMAGE}.tmp"
-  rm target.its
+  mkimage -f "${WORK_DIR}/target.its" "${OUTPUT_RECOVERY_IMAGE}.tmp"
+  rm -f "${WORK_DIR}/target.its"
 }
 
 #######################################
@@ -310,6 +311,7 @@ EOF
 #   LINUX_KERNEL_VERSION
 #   CONFIGURED_ARCH
 #   OUTPUT_RECOVERY_IMAGE
+#   WORK_DIR
 # Arguments:
 #   None
 #######################################
@@ -339,8 +341,8 @@ generate_uki() {
 
   ukify build \
     --linux="${linux_kernel}" \
-    --initrd="./initramfs.img" \
-    --cmdline="@cmdline.txt" \
+    --initrd="${WORK_DIR}/initramfs.img" \
+    --cmdline="@${WORK_DIR}/cmdline.txt" \
     --os-release="@${os_release}" \
     --stub="${efi_stub}" \
     --output="${OUTPUT_RECOVERY_IMAGE}.tmp"
@@ -643,21 +645,21 @@ main() {
   echo "Building image type: ${BOOT_IMAGE_TYPE}"
 
   if [[ "${IMAGE_TYPE}" == "recovery" ]] || [[ -z "${IMAGE_TYPE}" ]]; then
+    WORK_DIR=$(mktemp -d)
+    local tmp_fsroot=""
+    trap 'rm -rf "${WORK_DIR}" ${tmp_fsroot:+"${tmp_fsroot}"}' EXIT
+
     if [[ "${SKIP_SIGNING}" != "1" ]]; then
       ensure_keys
     fi
 
     # Handle tarball input for Bazel/Artifact builds
-    local tmp_fsroot=""
     if [[ -f "${FILESYSTEM_ROOT}" ]]; then
         echo "Extracting rootfs artifact: ${FILESYSTEM_ROOT}"
         tmp_fsroot=$(mktemp -d)
         # Use tar with auto-compression detection if possible, or simple -xf
         tar -xf "${FILESYSTEM_ROOT}" -C "${tmp_fsroot}"
         FILESYSTEM_ROOT="${tmp_fsroot}"
-
-        # Ensure cleanup on exit
-        trap 'rm -rf "${tmp_fsroot}"' EXIT
     fi
 
     # Re-sign modules if we are building a recovery image and have keys
@@ -669,9 +671,9 @@ main() {
         echo "Stripping signatures from modules (SKIP_SIGNING=1)..."
         # We need to strip signatures because the kernel might reject them if they are signed by an unknown key
         # even if Secure Boot is disabled, depending on CONFIG_MODULE_SIG_FORCE or similar.
-        # find "${FILESYSTEM_ROOT}/lib/modules" -name "*.ko" -exec strip --strip-debug --strip-unneeded {} +
-        # Actually, standard 'strip' works.
-        find "${FILESYSTEM_ROOT}/lib/modules" -type f -name "*.ko" -print0 | xargs -0 -P "$(nproc)" -I {} strip --strip-debug --strip-unneeded {}
+        if [[ -d "${FILESYSTEM_ROOT}/lib/modules" ]]; then
+            find "${FILESYSTEM_ROOT}/lib/modules" -type f -name "*.ko" -print0 | xargs -0 -r -P "$(nproc)" -I {} sudo strip --strip-debug --strip-unneeded {}
+        fi
     fi
 
     if [[ "${TARGET_BOOTLOADER}" = "grub" ]]; then
@@ -710,7 +712,7 @@ main() {
     )
     local final_cmdline="${cmdline_args[*]}"
 
-    echo -n "${final_cmdline}" > cmdline.txt
+    echo -n "${final_cmdline}" > "${WORK_DIR}/cmdline.txt"
 
     if [ "${BOOT_IMAGE_TYPE}" = "fit" ]; then
       generate_fit_image

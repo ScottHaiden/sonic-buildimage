@@ -311,16 +311,8 @@ endif
 export PDDF_SUPPORT
 
 # Include all other .mk files from the rules directory, excluding the sonie-specific
-# ones which are handled explicitly.
+# ones which are handled explicitly after platform rules.
 include $(filter-out $(RULES_PATH)/sonie-%.mk, $(wildcard $(RULES_PATH)/*.mk))
-
-# Explicitly include sonie-uki.mk after other rules to ensure variables like
-# DOCKER_DATABASE are defined before they are used in sonie-uki.mk.
-include $(RULES_PATH)/sonie-uki.mk
-
-# Explicitly include sonie-image.mk last to ensure it is processed after its
-# dependencies have been defined.
-include $(RULES_PATH)/sonie-image.mk
 
 ifneq ($(CONFIGURED_PLATFORM), undefined)
 ifeq ($(PDDF_SUPPORT), y)
@@ -329,6 +321,14 @@ PLATFORM_PDDF_PATH = platform/$(PDDF_DIR)
 include $(PLATFORM_PDDF_PATH)/rules.mk
 endif
 include $(PLATFORM_PATH)/rules.mk
+
+# Explicitly include sonie-uki.mk after platform rules so SONIC_ONE_IMAGE,
+# DOCKER_SYNCD_BASE, and platform installs are already defined.
+include $(RULES_PATH)/sonie-uki.mk
+
+# Explicitly include sonie-image.mk last to ensure it is processed after its
+# dependencies have been defined.
+include $(RULES_PATH)/sonie-image.mk
 endif
 
 $(foreach installer,$(SONIC_INSTALLERS),$(eval $(installer)_PYTHON_WHEELS += $(SCAPY)))
@@ -2226,7 +2226,7 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 	fi
 	$(FOOTER)
 
-SONIC_TARGET_LIST += $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS))
+SONIC_TARGET_LIST += $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS) $(SONIE_IMAGE))
 
 ###############################################################################
 ## Clean targets
@@ -2264,6 +2264,7 @@ SONIC_CLEAN_TARGETS += $(addsuffix -clean,$(addprefix $(TARGET_PATH)/, \
 		       $(SONIC_DOCKER_DBG_IMAGES) \
 		       $(SONIC_SIMPLE_DOCKER_IMAGES) \
 		       $(SONIC_INSTALLERS) \
+		       $(SONIE_IMAGE) \
 		       $(SONIC_RFS_TARGETS)))
 
 $(SONIC_CLEAN_TARGETS) :: $(TARGET_PATH)/%-clean : .platform

@@ -295,15 +295,8 @@ generate_sonie_installer_image()
     INSTALLER_PAYLOAD="$SONIE_INSTALLER_PAYLOAD" generate_onie_installer_image "$output_file"
 }
 #######################################
-# Builds the ONIE target (Installer, Raw, KVM).
+# Builds the ONIE installer target.
 # Globals:
-#   OUTPUT_ONIE_IMAGE
-#   OUTPUT_RAW_IMAGE
-#   RAW_IMAGE_DISK_SIZE
-#   OUTPUT_KVM_IMAGE
-#   KVM_IMAGE_DISK_SIZE
-#   USERNAME
-#   PASSWORD
 #   OUTPUT_ONIE_IMAGE
 # Arguments:
 #   None
@@ -323,63 +316,6 @@ build_onie_image() {
     if [ -n "${SONIC_IMAGE_TIMING_FILE:-}" ]; then
         python3 ./scripts/image_timing.py switch assembly recipe 2>/dev/null || true
     fi
-
-    echo "Creating SONiC raw partition : $OUTPUT_RAW_IMAGE of size $RAW_IMAGE_DISK_SIZE MB"
-    fallocate -l "${RAW_IMAGE_DISK_SIZE}M" "$OUTPUT_RAW_IMAGE"
-
-    # ensure proc is mounted
-    sudo mount proc /proc -t proc || true
-
-    ## Generate a partition dump that can be used to 'dd' in-lieu of using the onie-nos-installer
-    ## Run the installer
-    ## The 'build' install mode of the installer is used to generate this dump.
-    local tmp_output_onie_image
-    tmp_output_onie_image=$(mktemp)
-    generate_onie_installer_image "$tmp_output_onie_image"
-    sudo chmod a+x "$tmp_output_onie_image"
-    sudo "$tmp_output_onie_image" || {
-        ## Failure during 'build' install mode of the installer results in an incomplete raw image.
-        ## Delete the incomplete raw image.
-        sudo rm -f "$OUTPUT_RAW_IMAGE"
-    }
-    rm "$tmp_output_onie_image"
-
-    [ -r "$OUTPUT_RAW_IMAGE" ] || {
-        echo "Error : $OUTPUT_RAW_IMAGE not generated!"
-        exit 1
-    }
-    echo "The raw partition image is in $OUTPUT_RAW_IMAGE"
-    echo "Compressing the raw partition image ..."
-    pigz -c "$OUTPUT_RAW_IMAGE" > "$OUTPUT_RAW_IMAGE.gz"
-    echo "The compressed raw partition image is in $OUTPUT_RAW_IMAGE.gz"
-
-    if [ -f "$onie_recovery_image" ]; then
-        echo "Creating SONiC KVM image"
-        KVM_IMAGE_DISK=${OUTPUT_KVM_IMAGE%.gz}
-        sudo rm -f "$KVM_IMAGE_DISK" "$KVM_IMAGE_DISK.gz"
-
-        SONIC_USERNAME=$USERNAME PASSWD=$PASSWORD sudo -E ./scripts/build_kvm_image.sh "$KVM_IMAGE_DISK" "$onie_recovery_image" "$OUTPUT_ONIE_IMAGE" "$KVM_IMAGE_DISK_SIZE" || {
-            echo "Error : build kvm image failed"
-            exit 1
-        }
-        [ -r "$KVM_IMAGE_DISK" ] || {
-            echo "Error : $KVM_IMAGE_DISK not generated!"
-            exit 1
-        }
-        echo "The kvm image is in $KVM_IMAGE_DISK"
-
-        pigz "$KVM_IMAGE_DISK"
-        [ -r "$KVM_IMAGE_DISK.gz" ] || {
-            echo "Error : pigz $KVM_IMAGE_DISK failed!"
-            exit 1
-        }
-        echo "The compressed kvm image is in $KVM_IMAGE_DISK.gz"
-    else
-        echo "Skipping KVM image generation: onie_recovery_image not found or invalid."
-    fi
-
-    generate_kvm_image 4
-    generate_kvm_image 6
 }
 
 #######################################
@@ -658,6 +594,11 @@ build_recovery_image() {
     fi
     if [ -z "${SIGNING_CERT}" ] && [ -n "${SECURE_UPGRADE_SIGNING_CERT}" ]; then
         SIGNING_CERT="${SECURE_UPGRADE_SIGNING_CERT}"
+    fi
+
+    if [ -z "${SIGNING_KEY}" ] && [ -z "${SIGNING_CERT}" ] && \
+       [ "${SECURE_UPGRADE_MODE:-no_sign}" = "no_sign" ]; then
+        export SKIP_SIGNING="${SKIP_SIGNING:-1}"
     fi
 
     export SIGNING_KEY
