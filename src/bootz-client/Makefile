@@ -5,7 +5,7 @@ GOOS        ?= linux
 GOARCH      ?= amd64
 GO111MODULE := on
 
-GO := /usr/local/go/bin/go
+GO ?= $(shell [ -x /usr/local/go/bin/go ] && echo /usr/local/go/bin/go || command -v go)
 
 .PHONY: all build clean
 
