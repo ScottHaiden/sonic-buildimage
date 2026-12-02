@@ -2226,7 +2226,7 @@ $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS)) : $(TARGET_PATH)/% : \
 	fi
 	$(FOOTER)
 
-SONIC_TARGET_LIST += $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS) $(SONIE_IMAGE))
+SONIC_TARGET_LIST += $(addprefix $(TARGET_PATH)/, $(SONIC_INSTALLERS) $(SONIE_IMAGE) $(SONIE_IMAGE_MONOPART) $(SONIE_IMAGE_MULTIPART))
 
 ###############################################################################
 ## Clean targets
@@ -2265,6 +2265,8 @@ SONIC_CLEAN_TARGETS += $(addsuffix -clean,$(addprefix $(TARGET_PATH)/, \
 		       $(SONIC_SIMPLE_DOCKER_IMAGES) \
 		       $(SONIC_INSTALLERS) \
 		       $(SONIE_IMAGE) \
+		       $(SONIE_IMAGE_MONOPART) \
+		       $(SONIE_IMAGE_MULTIPART) \
 		       $(SONIC_RFS_TARGETS)))
 
 $(SONIC_CLEAN_TARGETS) :: $(TARGET_PATH)/%-clean : .platform
