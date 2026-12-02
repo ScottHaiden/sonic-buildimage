@@ -7,19 +7,19 @@
 ## 1. Current Repository State
 
 ### Superproject: `sonic-buildimage` (`/usr/local/google/home/scotthaiden/Documents/GitRepos/sonic/upstream/workdir`)
-- **Branch**: `sonie-upstreaming-mk1` (tracking `scotthaiden/sonie-upstreaming-mk1`) at `83198c8ae2` (`95` commits ahead of `sonic-net/master` `3ba7215f64`).
+- **Branch**: `sonie-upstreaming-mk1` (tracking `scotthaiden/sonie-upstreaming-mk1`) at `647e2c5ddd` (`95` commits ahead of `sonic-net/master` `3ba7215f64`).
 - **Remotes**:
   - `sonic-net`: `https://github.com/sonic-net/sonic-buildimage.git` (upstream master = `3ba7215f64`)
   - `origin`: `sso://nss/third_party/sonic-buildimage.git/` (internal NSS mirror, `origin/master` = `51b0485e7e`)
   - `scotthaiden`: `git@github.com:ScottHaiden/sonic-buildimage.git` (branch: `sonie-upstreaming-mk1`)
 - **Feature tags on `sonie-upstreaming-mk1`**:
-  - `sonic-net-master-do-not-submit` → `aa760caf92`
-  - `sonic-net-master-secure-boot-stuff` → `5fdb3d6e0d`
-  - `sonic-net-master-sonie-core` → `a3ce964b03`
-  - `sonic-net-master-bootz-provisioning-configwriter` → `8d87219adc`
-  - `sonic-net-master-multipartition` → `4ac651d022`
-  - `sonic-net-master-sonie-self-upgrade` → `51bf1d14a8`
-  - `sonic-net-master-secure-boot-install-verify` → `83198c8ae2`
+  - `sonic-net-master-do-not-submit` → `cd07255840`
+  - `sonic-net-master-secure-boot-stuff` → `402e892d34`
+  - `sonic-net-master-sonie-core` → `4bf478e0e5`
+  - `sonic-net-master-bootz-provisioning-configwriter` → `3e1fa4d0d7`
+  - `sonic-net-master-multipartition` → `78c5def9ae`
+  - `sonic-net-master-sonie-self-upgrade` → `b0a4aed681`
+  - `sonic-net-master-secure-boot-install-verify` → `647e2c5ddd`
 - **Commit tracking CSVs**:
   - `sonie_commits.csv` (`137` rows: `94` cherry-picked, `43` deferred/skipped) and `sonic_utilities_sonie_commits.csv` (`38` rows: `27` cherry-picked, `11` deferred/skipped).
 - **Untracked / working tree state**:
